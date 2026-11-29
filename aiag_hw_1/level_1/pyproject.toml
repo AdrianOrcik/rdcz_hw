@@ -1,0 +1,10 @@
+[project]
+name = "aiag-hw-1-level-1"
+version = "0.1.0"
+description = "Level 1: OpenAI Chat Completions with a calculate tool"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "openai>=2.20.0",
+    "python-dotenv>=1.0.1",
+]
