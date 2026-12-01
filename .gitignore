@@ -1,0 +1,4 @@
+# API keys stay local. Commit .env.example only.
+.env
+.env.*
+!.env.example
