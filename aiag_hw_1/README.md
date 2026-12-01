@@ -2,6 +2,8 @@
 
 A Python script calls an LLM, the model uses a local tool, and the script returns that result to the model. Keys come from the environment only, never from code or git. Each level is its own `uv` project on Python 3.12. The assignment is in [assignment.md](assignment.md).
 
+This checkout does not run out of the box. API keys live only in local `.env` files and are not in git, so levels 1–3 need those keys before anything will call a provider. Level 4 also calls a LiteLLM proxy that I host locally at `http://localhost:4000` (lesson `11_litellm`). That proxy, its aliases, and the provider keys on it are outside this repo, so level 4 cannot be started from this checkout alone.
+
 The shared test is `7821 * 1287 = 10065627`. The number is large on purpose so the model does not answer from memory. Level 2 and the advanced half of level 4 add a second step: `1200 * 35 = 42000`, then 20% VAT, `gross = 50400`.
 
 ## Level 1 — OpenAI, one tool
