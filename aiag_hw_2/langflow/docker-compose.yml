@@ -1,0 +1,25 @@
+name: aiag_hw_2_langflow
+
+services:
+  langflow:
+    image: langflowai/langflow
+    container_name: aiag-hw2-langflow
+    ports:
+      - "7860:7860"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - LANGFLOW_AUTO_LOGIN=true
+      - LANGFLOW_SKIP_AUTH_AUTO_LOGIN=true
+      - LANGFLOW_ALLOW_CUSTOM_COMPONENTS=true
+      - LANGFLOW_SSRF_ALLOWED_HOSTS=host.docker.internal,localhost,127.0.0.1
+      - LANGFLOW_CONFIG_DIR=/app/langflow
+      - LANGFLOW_SAVE_DB_IN_CONFIG_DIR=true
+    volumes:
+      - aiag_hw2_langflow:/app/langflow
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  aiag_hw2_langflow:
+    name: aiag_hw2_langflow

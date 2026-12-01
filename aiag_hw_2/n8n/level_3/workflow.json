@@ -1,0 +1,216 @@
+{
+  "name": "level_3_tldr",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-480, 0],
+      "id": "c3a8e1d4-7b20-4f56-9a18-2d6c5e70b841",
+      "name": "When clicking 'Execute workflow'"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/scrape",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "https://openai.com/research/index/"
+            },
+            {
+              "name": "index",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-240, 0],
+      "id": "e8b4c027-1d59-4a63-8f70-3c5a9e12d684",
+      "name": "SelectCard"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/article",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $json.article_url }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [0, 0],
+      "id": "f1a2b3c4-5d6e-47f8-9012-3456789abcde",
+      "name": "FetchArticle"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a9b8c7d6-e5f4-4321-8765-0fedcba98765",
+              "name": "prompt",
+              "value": "={{ 'Write a TLDR of this article in a few sentences. Do not repeat the full text.\\n\\nTitle: ' + $('SelectCard').item.json.header + '\\nSummary line: ' + $('SelectCard').item.json.subheader + '\\n\\n' + $json.text }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, 0],
+      "id": "b2c3d4e5-f6a7-4890-b123-456789abcdef",
+      "name": "BuildPrompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4000/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.LITELLM_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ model: $env.LITELLM_MODEL, messages: [{ role: 'user', content: $json.prompt }], max_tokens: 200 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [480, 0],
+      "id": "c4d5e6f7-a8b9-4012-c345-6789abcdef01",
+      "name": "ConvertToLLM"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d1e2f3a4-b5c6-4789-d012-3456789abc01",
+              "name": "index",
+              "value": "={{ $('SelectCard').item.json.index }}",
+              "type": "number"
+            },
+            {
+              "id": "d2e3f4a5-b6c7-4890-d123-456789abcd12",
+              "name": "category",
+              "value": "={{ $('SelectCard').item.json.category }}",
+              "type": "string"
+            },
+            {
+              "id": "d3e4f5a6-b7c8-4901-d234-56789abcde23",
+              "name": "date",
+              "value": "={{ $('SelectCard').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "d4e5f6a7-b8c9-4012-d345-6789abcdef34",
+              "name": "header",
+              "value": "={{ $('SelectCard').item.json.header }}",
+              "type": "string"
+            },
+            {
+              "id": "d5e6f7a8-b9c0-4123-d456-789abcdef045",
+              "name": "subheader",
+              "value": "={{ $('SelectCard').item.json.subheader }}",
+              "type": "string"
+            },
+            {
+              "id": "d6e7f8a9-b0c1-4234-d567-89abcdef0561",
+              "name": "tldr",
+              "value": "={{ $json.choices[0].message.content }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [720, 0],
+      "id": "e7f8a9b0-c1d2-4345-e678-9abcdef06712",
+      "name": "Set fields"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "SelectCard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SelectCard": {
+      "main": [
+        [
+          {
+            "node": "FetchArticle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FetchArticle": {
+      "main": [
+        [
+          {
+            "node": "BuildPrompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildPrompt": {
+      "main": [
+        [
+          {
+            "node": "ConvertToLLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ConvertToLLM": {
+      "main": [
+        [
+          {
+            "node": "Set fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

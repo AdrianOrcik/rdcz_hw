@@ -1,0 +1,112 @@
+{
+  "name": "level_2_scrape",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-200, 0],
+      "id": "b1e7c4a0-2f58-4d19-8c63-7a0e5d91b204",
+      "name": "When clicking 'Execute workflow'"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/scrape",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "https://openai.com/research/index/"
+            },
+            {
+              "name": "index",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [40, 0],
+      "id": "d6a2f815-9c47-4e30-b178-3f5c8a20e691",
+      "name": "Scrape page"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f0c3a671-4b28-4e95-9d10-6a7e2c84b153",
+              "name": "index",
+              "value": "={{ $json.index }}",
+              "type": "number"
+            },
+            {
+              "id": "a4e8d902-1c76-4b53-8f21-5d9a0e37c684",
+              "name": "category",
+              "value": "={{ $json.category }}",
+              "type": "string"
+            },
+            {
+              "id": "c7b1e534-8d20-4a66-9f42-1e6c3b85a097",
+              "name": "date",
+              "value": "={{ $json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "e2d9f146-5a83-4c07-b618-0f4a7d29e350",
+              "name": "header",
+              "value": "={{ $json.header }}",
+              "type": "string"
+            },
+            {
+              "id": "b8c0a257-6e94-4d18-a729-2f5b8e40d461",
+              "name": "subheader",
+              "value": "={{ $json.subheader }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [280, 0],
+      "id": "9f4e2b80-7a15-4c36-8d52-1b6a0e93f578",
+      "name": "Set fields"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "Scrape page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape page": {
+      "main": [
+        [
+          {
+            "node": "Set fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
