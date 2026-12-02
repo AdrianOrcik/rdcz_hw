@@ -1,0 +1,404 @@
+{
+  "name": "level_4_database",
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [-960, 0],
+      "id": "a14c0e27-6b31-4f80-9c52-1d7e8f90a001",
+      "name": "When clicking 'Execute workflow'"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS articles (\n    url        TEXT PRIMARY KEY,\n    title      TEXT NOT NULL,\n    text       TEXT NOT NULL,\n    tldr       TEXT NOT NULL,\n    scraped_at TIMESTAMP NOT NULL DEFAULT now()\n);",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [-720, 0],
+      "id": "b25d1f38-7c42-4a91-8d63-2e8f9010b002",
+      "name": "Create table",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/scrape",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "https://openai.com/research/index/"
+            },
+            {
+              "name": "index",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-480, 0],
+      "id": "c36e2049-8d53-4b02-9e74-3f901121c003",
+      "name": "SelectCard"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT url, title, text, tldr, scraped_at\nFROM articles\nWHERE url = $1;",
+        "options": {
+          "queryReplacement": "={{ [$('SelectCard').item.json.article_url] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [-240, 0],
+      "id": "d47f3150-9e64-4c13-af85-40112232d004",
+      "name": "LookupArticle",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e5804261-af75-4d24-b096-51223343e005",
+              "leftValue": "={{ $json.tldr }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [0, 0],
+      "id": "f6915372-b086-4e35-c1a7-62334454f006",
+      "name": "Row exists"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1026483-c197-4f46-d2b8-734455650007",
+              "name": "index",
+              "value": "={{ $('SelectCard').item.json.index }}",
+              "type": "number"
+            },
+            {
+              "id": "b2137594-d2a8-4057-e3c9-845566761008",
+              "name": "category",
+              "value": "={{ $('SelectCard').item.json.category }}",
+              "type": "string"
+            },
+            {
+              "id": "c3248605-e3b9-4168-f4da-956677872009",
+              "name": "date",
+              "value": "={{ $('SelectCard').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "d4359716-f4ca-4279-a5eb-a67788983010",
+              "name": "header",
+              "value": "={{ $('SelectCard').item.json.header }}",
+              "type": "string"
+            },
+            {
+              "id": "e546a827-a5db-438a-b6fc-b78899a94111",
+              "name": "subheader",
+              "value": "={{ $('SelectCard').item.json.subheader }}",
+              "type": "string"
+            },
+            {
+              "id": "f657b938-b6ec-449b-c70d-c899aaba5212",
+              "name": "tldr",
+              "value": "={{ $json.tldr }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, -160],
+      "id": "a768ca49-c7fd-45ac-d81e-d9aabbcc6313",
+      "name": "Set cached"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/article",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $('SelectCard').item.json.article_url }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [240, 160],
+      "id": "b879db5a-d80e-46bd-e92f-eabbccdd7414",
+      "name": "FetchArticle"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c98aec6b-e91f-47ce-fa30-fbbcddee8515",
+              "name": "prompt",
+              "value": "={{ 'Write a TLDR of this article in a few sentences. Do not repeat the full text.\\n\\nTitle: ' + $('SelectCard').item.json.header + '\\nSummary line: ' + $('SelectCard').item.json.subheader + '\\n\\n' + $json.text }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 160],
+      "id": "da9bfd7c-fa20-48df-ab41-0ccdeeff9616",
+      "name": "BuildPrompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4000/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.LITELLM_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ model: $env.LITELLM_MODEL, messages: [{ role: 'user', content: $json.prompt }], max_tokens: 200 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [720, 160],
+      "id": "eba0ce8d-ab31-49e0-bc52-1ddef100a717",
+      "name": "ConvertToLLM"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fcb1df9e-bc42-4af1-cd63-2eeff211b818",
+              "name": "index",
+              "value": "={{ $('SelectCard').item.json.index }}",
+              "type": "number"
+            },
+            {
+              "id": "adc2e0af-cd53-4b02-de74-3ff00322c919",
+              "name": "category",
+              "value": "={{ $('SelectCard').item.json.category }}",
+              "type": "string"
+            },
+            {
+              "id": "bed3f1b0-de64-4c13-ef85-40011433da20",
+              "name": "date",
+              "value": "={{ $('SelectCard').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "cfe402c1-ef75-4d24-f096-51122544eb21",
+              "name": "header",
+              "value": "={{ $('SelectCard').item.json.header }}",
+              "type": "string"
+            },
+            {
+              "id": "d0f513d2-f086-4e35-a1a7-62233655fc22",
+              "name": "subheader",
+              "value": "={{ $('SelectCard').item.json.subheader }}",
+              "type": "string"
+            },
+            {
+              "id": "e10624e3-a197-4f46-b2b8-733447660023",
+              "name": "tldr",
+              "value": "={{ $json.choices[0].message.content }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, 160],
+      "id": "f21735f4-b2a8-4057-c3c9-844558771124",
+      "name": "Set fields"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO articles (url, title, text, tldr)\nVALUES ($1, $2, $3, $4);",
+        "options": {
+          "queryReplacement": "={{ [$('SelectCard').item.json.article_url, $json.header, $('FetchArticle').item.json.text, $json.tldr] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [1200, 160],
+      "id": "03284605-c3b9-4168-d4da-955669882225",
+      "name": "InsertArticle",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When clicking 'Execute workflow'": {
+      "main": [
+        [
+          {
+            "node": "Create table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create table": {
+      "main": [
+        [
+          {
+            "node": "SelectCard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SelectCard": {
+      "main": [
+        [
+          {
+            "node": "LookupArticle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LookupArticle": {
+      "main": [
+        [
+          {
+            "node": "Row exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row exists": {
+      "main": [
+        [
+          {
+            "node": "Set cached",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FetchArticle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FetchArticle": {
+      "main": [
+        [
+          {
+            "node": "BuildPrompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildPrompt": {
+      "main": [
+        [
+          {
+            "node": "ConvertToLLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ConvertToLLM": {
+      "main": [
+        [
+          {
+            "node": "Set fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set fields": {
+      "main": [
+        [
+          {
+            "node": "InsertArticle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}

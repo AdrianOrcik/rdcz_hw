@@ -1,0 +1,23 @@
+name: aiag_hw_2_db
+
+services:
+  postgres:
+    image: postgres:18
+    container_name: aiag-hw2-postgres
+    ports:
+      - "5433:5432"
+    env_file:
+      - .env
+    volumes:
+      # postgres:18 keeps its data one level below this path (18/docker)
+      - aiag_hw2_postgres:/var/lib/postgresql
+      - ./init/articles.sql:/docker-entrypoint-initdb.d/articles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  aiag_hw2_postgres:
