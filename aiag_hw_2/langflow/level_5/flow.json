@@ -1,0 +1,1207 @@
+{
+  "data": {
+    "nodes": [
+      {
+        "id": "ChatInput-L5in",
+        "type": "genericNode",
+        "position": {
+          "x": 0,
+          "y": 80
+        },
+        "data": {
+          "id": "ChatInput-L5in",
+          "type": "ChatInput",
+          "showNode": true,
+          "node": {
+            "base_classes": [
+              "Message"
+            ],
+            "beta": false,
+            "conditional_paths": [],
+            "custom_fields": {},
+            "description": "Get chat inputs from the Playground.",
+            "display_name": "Chat Input",
+            "documentation": "https://docs.langflow.org/chat-input-and-output",
+            "edited": false,
+            "field_order": [
+              "input_value",
+              "should_store_message",
+              "sender",
+              "sender_name",
+              "session_id",
+              "context_id",
+              "files"
+            ],
+            "frozen": false,
+            "icon": "MessagesSquare",
+            "legacy": false,
+            "metadata": {
+              "code_hash": "45974e6b1909",
+              "component_class_name": "ChatInput",
+              "dependencies": {
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": null
+                  }
+                ],
+                "total_dependencies": 1
+              },
+              "module": "lfx.components.input_output.chat.ChatInput"
+            },
+            "minimized": true,
+            "output_types": [],
+            "outputs": [
+              {
+                "allows_loop": false,
+                "cache": true,
+                "display_name": "Chat Message",
+                "group_outputs": false,
+                "method": "message_response",
+                "name": "message",
+                "selected": "Message",
+                "tool_mode": true,
+                "types": [
+                  "Message"
+                ],
+                "value": "__UNDEFINED__"
+              }
+            ],
+            "pinned": false,
+            "template": {
+              "_type": "Component",
+              "code": {
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "fileTypes": [],
+                "file_path": "",
+                "info": "",
+                "list": false,
+                "load_from_db": false,
+                "multiline": true,
+                "name": "code",
+                "password": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "type": "code",
+                "value": "from lfx.base.data.utils import IMG_FILE_TYPES, TEXT_FILE_TYPES\nfrom lfx.base.io.chat import ChatComponent\nfrom lfx.inputs.inputs import BoolInput\nfrom lfx.io import (\n    DropdownInput,\n    FileInput,\n    MessageTextInput,\n    MultilineInput,\n    Output,\n)\nfrom lfx.schema.image import get_file_paths\nfrom lfx.schema.message import Message\nfrom lfx.services.deps import get_settings_service\nfrom lfx.utils.constants import (\n    MESSAGE_SENDER_AI,\n    MESSAGE_SENDER_NAME_USER,\n    MESSAGE_SENDER_USER,\n)\nfrom lfx.utils.file_path_security import (\n    component_file_access_scopes,\n    enforce_local_file_access,\n    is_local_file_access_restricted,\n)\n\n\nclass ChatInput(ChatComponent):\n    display_name = \"Chat Input\"\n    description = \"Get chat inputs from the Playground.\"\n    documentation: str = \"https://docs.langflow.org/chat-input-and-output\"\n    icon = \"MessagesSquare\"\n    name = \"ChatInput\"\n    minimized = True\n\n    inputs = [\n        MultilineInput(\n            name=\"input_value\",\n            display_name=\"Input Text\",\n            value=\"\",\n            info=\"Message to be passed as input.\",\n            input_types=[],\n        ),\n        BoolInput(\n            name=\"should_store_message\",\n            display_name=\"Store Messages\",\n            info=\"Store the message in the history.\",\n            value=True,\n            advanced=True,\n        ),\n        DropdownInput(\n            name=\"sender\",\n            display_name=\"Sender Type\",\n            options=[MESSAGE_SENDER_AI, MESSAGE_SENDER_USER],\n            value=MESSAGE_SENDER_USER,\n            info=\"Type of sender.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"sender_name\",\n            display_name=\"Sender Name\",\n            info=\"Name of the sender.\",\n            value=MESSAGE_SENDER_NAME_USER,\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"session_id\",\n            display_name=\"Session ID\",\n            info=\"The session ID of the chat. If empty, the current session ID parameter will be used.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"context_id\",\n            display_name=\"Context ID\",\n            info=\"The context ID of the chat. Adds an extra layer to the local memory.\",\n            value=\"\",\n            advanced=True,\n        ),\n        FileInput(\n            name=\"files\",\n            display_name=\"Files\",\n            file_types=TEXT_FILE_TYPES + IMG_FILE_TYPES,\n            info=\"Files to be sent with the message.\",\n            advanced=True,\n            is_list=True,\n            temp_file=True,\n        ),\n    ]\n    outputs = [\n        Output(display_name=\"Chat Message\", name=\"message\", method=\"message_response\"),\n    ]\n\n    async def message_response(self) -> Message:\n        # Ensure files is a list and filter out empty/None values\n        files = self.files if self.files else []\n        if files and not isinstance(files, list):\n            files = [files]\n        # Filter out None/empty values\n        files = [f for f in files if f is not None and f != \"\"]\n\n        # Build endpoints inject caller-controlled file references directly into\n        # ChatInput. Resolve and validate local references before the Message can\n        # later read them while constructing model attachment content.\n        if files:\n            settings_service = get_settings_service()\n            storage_type = getattr(getattr(settings_service, \"settings\", None), \"storage_type\", \"local\")\n            # The storage factory falls back to local storage for unsupported\n            # values, so only the explicitly configured S3 backend may bypass\n            # filesystem containment.\n            if str(storage_type).lower() != \"s3\" and is_local_file_access_restricted():\n                scope_ids = list(component_file_access_scopes(self))\n                # Public executions replace graph.flow_id with a per-visitor\n                # virtual ID. Only the server-populated source provenance may\n                # restore the already-validated public attachment namespace.\n                source_flow_id = getattr(self.graph, \"source_flow_id\", None)\n                if source_flow_id:\n                    scope_ids.append(source_flow_id)\n                for file_path in get_file_paths(files):\n                    enforce_local_file_access(file_path, scope_ids=scope_ids)\n\n        session_id = self.session_id or self.graph.session_id or \"\"\n        message = await Message.create(\n            text=self.input_value,\n            sender=self.sender,\n            sender_name=self.sender_name,\n            session_id=session_id,\n            context_id=self.context_id,\n            files=files,\n        )\n        if session_id and isinstance(message, Message) and self.should_store_message:\n            stored_message = await self.send_message(\n                message,\n            )\n            self.message.value = stored_message\n            message = stored_message\n\n        self.status = message\n        return message\n"
+              },
+              "context_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Context ID",
+                "dynamic": false,
+                "info": "The context ID of the chat. Adds an extra layer to the local memory.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "context_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "files": {
+                "_input_type": "FileInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Files",
+                "dynamic": false,
+                "fileTypes": [
+                  "csv",
+                  "json",
+                  "pdf",
+                  "txt",
+                  "md",
+                  "mdx",
+                  "yaml",
+                  "yml",
+                  "xml",
+                  "html",
+                  "htm",
+                  "docx",
+                  "py",
+                  "sh",
+                  "sql",
+                  "js",
+                  "ts",
+                  "tsx",
+                  "jpg",
+                  "jpeg",
+                  "png",
+                  "bmp",
+                  "image"
+                ],
+                "file_path": "",
+                "info": "Files to be sent with the message.",
+                "list": true,
+                "list_add_label": "Add More",
+                "name": "files",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "temp_file": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "file",
+                "value": ""
+              },
+              "input_value": {
+                "_input_type": "MultilineInput",
+                "advanced": false,
+                "ai_enabled": false,
+                "api_editable": false,
+                "copy_field": false,
+                "display_name": "Input Text",
+                "dynamic": false,
+                "info": "Message to be passed as input.",
+                "input_types": [],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "multiline": true,
+                "name": "input_value",
+                "override_skip": false,
+                "password": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "sender": {
+                "_input_type": "DropdownInput",
+                "advanced": true,
+                "api_editable": false,
+                "combobox": false,
+                "dialog_inputs": {},
+                "display_name": "Sender Type",
+                "dynamic": false,
+                "external_options": {},
+                "info": "Type of sender.",
+                "name": "sender",
+                "options": [
+                  "Machine",
+                  "User"
+                ],
+                "options_metadata": [],
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "toggle": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "str",
+                "value": "User"
+              },
+              "sender_name": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Sender Name",
+                "dynamic": false,
+                "info": "Name of the sender.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "sender_name",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "User"
+              },
+              "session_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Session ID",
+                "dynamic": false,
+                "info": "The session ID of the chat. If empty, the current session ID parameter will be used.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "session_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "should_store_message": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Store Messages",
+                "dynamic": false,
+                "info": "Store the message in the history.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "should_store_message",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "SearchArticles-L5",
+        "type": "genericNode",
+        "position": {
+          "x": 80,
+          "y": 360
+        },
+        "data": {
+          "id": "SearchArticles-L5",
+          "type": "SearchArticles",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nimport os\n\nimport psycopg\nfrom langchain_core.tools import StructuredTool\nfrom pydantic import BaseModel, Field\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.field_typing import Tool\nfrom lfx.io import Output\n\n\ndef connect():\n    user = os.environ.get(\"POSTGRES_USER\", \"\").strip()\n    password = os.environ.get(\"POSTGRES_PASSWORD\", \"\").strip()\n    database = os.environ.get(\"POSTGRES_DB\", \"\").strip()\n    if not user or not password or not database:\n        raise ValueError(\"POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB are required\")\n    return psycopg.connect(\n        host=\"host.docker.internal\",\n        port=5433,\n        dbname=database,\n        user=user,\n        password=password,\n        sslmode=\"disable\",\n        connect_timeout=10,\n    )\n\n\ndef row_json(url, title, tldr, scraped_at) -> dict:\n    when = scraped_at.isoformat() if hasattr(scraped_at, \"isoformat\") else scraped_at\n    return {\"url\": url, \"title\": title, \"tldr\": tldr, \"scraped_at\": when}\n\n\nclass SearchArticles(Component):\n    display_name = \"search_articles\"\n    description = (\n        \"Search stored articles by words in the title or the tldr. \"\n        \"Returns url, title, tldr, and scraped_at. Does not return the article text.\"\n    )\n    icon = \"search\"\n    name = \"SearchArticles\"\n\n    outputs = [\n        Output(name=\"api_build_tool\", display_name=\"Tool\", method=\"build_tool\"),\n    ]\n\n    class SearchSchema(BaseModel):\n        query: str = Field(\n            ...,\n            description=\"Words from the user question to match against the title or the tldr\",\n        )\n\n    def build_tool(self) -> Tool:\n        return StructuredTool.from_function(\n            name=\"search_articles\",\n            description=self.description,\n            func=self.search,\n            args_schema=self.SearchSchema,\n        )\n\n    def search(self, query: str) -> str:\n        words = [word for word in (query or \"\").split() if word][:8]\n        if not words:\n            return json.dumps([])\n        clauses = []\n        params = []\n        for word in words:\n            pattern = f\"%{word}%\"\n            clauses.append(\"(title ILIKE %s OR tldr ILIKE %s)\")\n            params.extend((pattern, pattern))\n        with connect() as conn:\n            rows = conn.execute(\n                f\"\"\"\n                SELECT url, title, tldr, scraped_at\n                FROM articles\n                WHERE {\" OR \".join(clauses)}\n                ORDER BY scraped_at DESC\n                LIMIT 10\n                \"\"\",\n                params,\n            ).fetchall()\n        return json.dumps([row_json(*row) for row in rows])\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              }
+            },
+            "description": "Search stored articles by words in the title or the tldr. Returns url, title, tldr, and scraped_at. Does not return the article text.",
+            "icon": "search",
+            "base_classes": [
+              "Tool"
+            ],
+            "display_name": "search_articles",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Tool"
+                ],
+                "selected": "Tool",
+                "name": "api_build_tool",
+                "display_name": "Tool",
+                "method": "build_tool",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "allows_loop": false,
+                "group_outputs": false,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "SearchArticles",
+              "module": "custom_components.search_articles",
+              "code_hash": "60f765cca834",
+              "dependencies": {
+                "total_dependencies": 4,
+                "dependencies": [
+                  {
+                    "name": "psycopg",
+                    "version": "3.3.4"
+                  },
+                  {
+                    "name": "langchain_core",
+                    "version": "1.5.1"
+                  },
+                  {
+                    "name": "pydantic",
+                    "version": "2.14.4"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "GetArticle-L5",
+        "type": "genericNode",
+        "position": {
+          "x": 420,
+          "y": 360
+        },
+        "data": {
+          "id": "GetArticle-L5",
+          "type": "GetArticle",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nimport os\n\nimport psycopg\nfrom langchain_core.tools import StructuredTool\nfrom pydantic import BaseModel, Field\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.field_typing import Tool\nfrom lfx.io import Output\n\n\ndef connect():\n    user = os.environ.get(\"POSTGRES_USER\", \"\").strip()\n    password = os.environ.get(\"POSTGRES_PASSWORD\", \"\").strip()\n    database = os.environ.get(\"POSTGRES_DB\", \"\").strip()\n    if not user or not password or not database:\n        raise ValueError(\"POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB are required\")\n    return psycopg.connect(\n        host=\"host.docker.internal\",\n        port=5433,\n        dbname=database,\n        user=user,\n        password=password,\n        sslmode=\"disable\",\n        connect_timeout=10,\n    )\n\n\ndef row_json(url, title, tldr, scraped_at) -> dict:\n    when = scraped_at.isoformat() if hasattr(scraped_at, \"isoformat\") else scraped_at\n    return {\"url\": url, \"title\": title, \"tldr\": tldr, \"scraped_at\": when}\n\n\nclass GetArticle(Component):\n    display_name = \"get_article\"\n    description = (\n        \"Read one stored article by its exact url. \"\n        \"Returns url, title, tldr, and scraped_at. Does not return the article text.\"\n    )\n    icon = \"file-text\"\n    name = \"GetArticle\"\n\n    outputs = [\n        Output(name=\"api_build_tool\", display_name=\"Tool\", method=\"build_tool\"),\n    ]\n\n    class GetSchema(BaseModel):\n        url: str = Field(..., description=\"Article URL returned by search_articles\")\n\n    def build_tool(self) -> Tool:\n        return StructuredTool.from_function(\n            name=\"get_article\",\n            description=self.description,\n            func=self.read,\n            args_schema=self.GetSchema,\n        )\n\n    def read(self, url: str) -> str:\n        article_url = (url or \"\").strip()\n        if not article_url:\n            return json.dumps([])\n        with connect() as conn:\n            rows = conn.execute(\n                \"\"\"\n                SELECT url, title, tldr, scraped_at\n                FROM articles\n                WHERE url = %s\n                \"\"\",\n                (article_url,),\n            ).fetchall()\n        return json.dumps([row_json(*row) for row in rows])\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              }
+            },
+            "description": "Read one stored article by its exact url. Returns url, title, tldr, and scraped_at. Does not return the article text.",
+            "icon": "file-text",
+            "base_classes": [
+              "Tool"
+            ],
+            "display_name": "get_article",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Tool"
+                ],
+                "selected": "Tool",
+                "name": "api_build_tool",
+                "display_name": "Tool",
+                "method": "build_tool",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "allows_loop": false,
+                "group_outputs": false,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "GetArticle",
+              "module": "custom_components.get_article",
+              "code_hash": "124e9239fe61",
+              "dependencies": {
+                "total_dependencies": 4,
+                "dependencies": [
+                  {
+                    "name": "psycopg",
+                    "version": "3.3.4"
+                  },
+                  {
+                    "name": "langchain_core",
+                    "version": "1.5.1"
+                  },
+                  {
+                    "name": "pydantic",
+                    "version": "2.14.4"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "ScrapeNow-L5",
+        "type": "genericNode",
+        "position": {
+          "x": 760,
+          "y": 360
+        },
+        "data": {
+          "id": "ScrapeNow-L5",
+          "type": "ScrapeNow",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nimport os\nfrom urllib.error import HTTPError, URLError\nfrom urllib.parse import urlencode\nfrom urllib.request import Request, urlopen\n\nimport psycopg\nfrom langchain_core.tools import StructuredTool\nfrom pydantic import BaseModel\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.field_typing import Tool\nfrom lfx.io import Output\n\nPAGE_URL = \"https://openai.com/research/index/\"\nCARD_INDEX = 0\nLLM_URL = \"http://host.docker.internal:4000/v1/chat/completions\"\nCARD_FIELDS = (\"index\", \"category\", \"date\", \"header\", \"subheader\", \"article_url\")\nDDL = \"\"\"CREATE TABLE IF NOT EXISTS articles (\n    url        TEXT PRIMARY KEY,\n    title      TEXT NOT NULL,\n    text       TEXT NOT NULL,\n    tldr       TEXT NOT NULL,\n    scraped_at TIMESTAMP NOT NULL DEFAULT now()\n)\"\"\"\n\n\ndef connect():\n    user = os.environ.get(\"POSTGRES_USER\", \"\").strip()\n    password = os.environ.get(\"POSTGRES_PASSWORD\", \"\").strip()\n    database = os.environ.get(\"POSTGRES_DB\", \"\").strip()\n    if not user or not password or not database:\n        raise ValueError(\"POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB are required\")\n    return psycopg.connect(\n        host=\"host.docker.internal\",\n        port=5433,\n        dbname=database,\n        user=user,\n        password=password,\n        sslmode=\"disable\",\n        connect_timeout=10,\n    )\n\n\ndef get_json(url: str) -> dict:\n    try:\n        with urlopen(url, timeout=120) as response:\n            status = response.status\n            raw = response.read().decode()\n    except HTTPError as error:\n        body = error.read().decode(errors=\"replace\")\n        raise ValueError(f\"request failed: {error.code} {body}\") from error\n    except URLError as error:\n        raise ValueError(f\"request failed: {error.reason}\") from error\n    if status != 200:\n        raise ValueError(f\"request failed: {status} {raw}\")\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"response is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"response is not a JSON object\")\n    return payload\n\n\ndef row_json(url, title, tldr, scraped_at) -> str:\n    when = scraped_at.isoformat() if hasattr(scraped_at, \"isoformat\") else scraped_at\n    return json.dumps({\"url\": url, \"title\": title, \"tldr\": tldr, \"scraped_at\": when})\n\n\ndef summarize(header: str, subheader: str, text: str) -> str:\n    key = os.environ.get(\"LITELLM_API_KEY\", \"\").strip()\n    model = os.environ.get(\"LITELLM_MODEL\", \"\").strip()\n    if not key or not model:\n        raise ValueError(\"LITELLM_API_KEY and LITELLM_MODEL are required\")\n    prompt = (\n        \"Write a TLDR of this article in a few sentences. Do not repeat the full text.\\n\\n\"\n        f\"Title: {header}\\n\"\n        f\"Summary line: {subheader}\\n\\n\"\n        f\"{text}\"\n    )\n    body = json.dumps(\n        {\n            \"model\": model,\n            \"messages\": [{\"role\": \"user\", \"content\": prompt}],\n            \"max_tokens\": 200,\n        }\n    ).encode()\n    request = Request(\n        LLM_URL,\n        data=body,\n        headers={\n            \"Authorization\": f\"Bearer {key}\",\n            \"Content-Type\": \"application/json\",\n        },\n        method=\"POST\",\n    )\n    try:\n        with urlopen(request, timeout=120) as response:\n            status = response.status\n            raw = response.read().decode()\n    except HTTPError as error:\n        detail = error.read().decode(errors=\"replace\")\n        raise ValueError(f\"llm failed: {error.code} {detail}\") from error\n    except URLError as error:\n        raise ValueError(f\"llm failed: {error.reason}\") from error\n    if status != 200:\n        raise ValueError(f\"llm failed: {status} {raw}\")\n    try:\n        result = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"llm response is not JSON\") from error\n    try:\n        tldr = result[\"choices\"][0][\"message\"][\"content\"]\n    except (KeyError, IndexError, TypeError) as error:\n        raise ValueError(\"llm response is missing choices\") from error\n    if not isinstance(tldr, str) or not tldr.strip():\n        raise ValueError(\"llm response is missing tldr\")\n    return tldr.strip()\n\n\nclass ScrapeNow(Component):\n    display_name = \"scrape_now\"\n    description = (\n        \"Scrape the latest OpenAI research card, summarize it, store it, and return the tldr. \"\n        \"Call this only when search_articles and get_article found no row.\"\n    )\n    icon = \"globe\"\n    name = \"ScrapeNow\"\n\n    outputs = [\n        Output(name=\"api_build_tool\", display_name=\"Tool\", method=\"build_tool\"),\n    ]\n\n    class ScrapeSchema(BaseModel):\n        pass\n\n    def build_tool(self) -> Tool:\n        return StructuredTool.from_function(\n            name=\"scrape_now\",\n            description=self.description,\n            func=self.scrape,\n            args_schema=self.ScrapeSchema,\n        )\n\n    def scrape(self) -> str:\n        with connect() as conn:\n            conn.execute(DDL)\n            conn.commit()\n\n        card_url = \"http://host.docker.internal:8000/scrape?\" + urlencode(\n            {\"url\": PAGE_URL, \"index\": CARD_INDEX}\n        )\n        card = get_json(card_url)\n        missing = [name for name in CARD_FIELDS if card.get(name) in (None, \"\")]\n        if missing:\n            raise ValueError(f\"scrape response is missing {', '.join(missing)}\")\n\n        article_url = card[\"article_url\"]\n        with connect() as conn:\n            row = conn.execute(\n                \"\"\"\n                SELECT url, title, tldr, scraped_at\n                FROM articles\n                WHERE url = %s\n                \"\"\",\n                (article_url,),\n            ).fetchone()\n        if row is not None and str(row[2]).strip():\n            return row_json(*row)\n\n        article = get_json(\n            \"http://host.docker.internal:8000/article?\" + urlencode({\"url\": article_url})\n        )\n        text = article.get(\"text\")\n        if not text:\n            raise ValueError(\"article response is missing text\")\n        tldr = summarize(card[\"header\"], card[\"subheader\"], text)\n        with connect() as conn:\n            stored = conn.execute(\n                \"\"\"\n                INSERT INTO articles (url, title, text, tldr)\n                VALUES (%s, %s, %s, %s)\n                RETURNING url, title, tldr, scraped_at\n                \"\"\",\n                (article_url, card[\"header\"], text, tldr),\n            ).fetchone()\n            conn.commit()\n        return row_json(*stored)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              }
+            },
+            "description": "Scrape the latest OpenAI research card, summarize it, store it, and return the tldr. Call this only when search_articles and get_article found no row.",
+            "icon": "globe",
+            "base_classes": [
+              "Tool"
+            ],
+            "display_name": "scrape_now",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Tool"
+                ],
+                "selected": "Tool",
+                "name": "api_build_tool",
+                "display_name": "Tool",
+                "method": "build_tool",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "allows_loop": false,
+                "group_outputs": false,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "ScrapeNow",
+              "module": "custom_components.scrape_now",
+              "code_hash": "d0ce846b0aac",
+              "dependencies": {
+                "total_dependencies": 4,
+                "dependencies": [
+                  {
+                    "name": "psycopg",
+                    "version": "3.3.4"
+                  },
+                  {
+                    "name": "langchain_core",
+                    "version": "1.5.1"
+                  },
+                  {
+                    "name": "pydantic",
+                    "version": "2.14.4"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "ResearchAgent-L5",
+        "type": "genericNode",
+        "position": {
+          "x": 480,
+          "y": 40
+        },
+        "data": {
+          "id": "ResearchAgent-L5",
+          "type": "ResearchAgent",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "tools": {
+                "trace_as_metadata": true,
+                "list": true,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": true,
+                "placeholder": "",
+                "show": true,
+                "name": "tools",
+                "value": "",
+                "display_name": "Tools",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Tool"
+                ],
+                "dynamic": false,
+                "info": "",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "other",
+                "_input_type": "HandleInput"
+              },
+              "allow_model_knowledge": {
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "allow_model_knowledge",
+                "value": false,
+                "display_name": "Allow model knowledge",
+                "advanced": false,
+                "api_editable": false,
+                "dynamic": false,
+                "info": "When off, the agent says it does not know if the tldr does not answer.",
+                "title_case": false,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "_input_type": "BoolInput"
+              },
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nimport os\nfrom urllib.error import HTTPError, URLError\nfrom urllib.request import Request, urlopen\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import BoolInput, HandleInput, MessageTextInput, Output\nfrom lfx.schema.message import Message\n\nLLM_URL = \"http://host.docker.internal:4000/v1/chat/completions\"\nMAX_ROUNDS = 6\n\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef system_prompt(allow_model_knowledge: bool) -> str:\n    prompt = (\n        \"You answer questions about stored OpenAI research pages.\\n\\n\"\n        \"Rules:\\n\"\n        \"- Call search_articles first. Pass a few words from the question.\\n\"\n        \"- If a row matches, call get_article with its url. Answer using only that tldr.\\n\"\n        \"- Call scrape_now only when search_articles and get_article return no row.\\n\"\n        \"- scrape_now stores the latest research card and returns its tldr. Answer from that tldr.\\n\"\n    )\n    if allow_model_knowledge:\n        return (\n            prompt\n            + \"- If the tldr still does not answer the question, you may add what you know. \"\n            \"Say that this part is not from the database.\"\n        )\n    return (\n        prompt\n        + \"- If the tldr does not answer the question, say that you do not know. \"\n        \"Do not use your own knowledge.\"\n    )\n\n\ndef tool_parameters(tool) -> dict:\n    schema = tool.args_schema.model_json_schema() if tool.args_schema is not None else {}\n    properties = schema.get(\"properties\") or {}\n    required = schema.get(\"required\") or []\n    cleaned = {}\n    for name, spec in properties.items():\n        if not isinstance(spec, dict):\n            continue\n        field = {\"type\": spec.get(\"type\", \"string\")}\n        if spec.get(\"description\"):\n            field[\"description\"] = spec[\"description\"]\n        cleaned[name] = field\n    return {\"type\": \"object\", \"properties\": cleaned, \"required\": required}\n\n\ndef message_text(content) -> str:\n    if content is None:\n        return \"\"\n    if isinstance(content, str):\n        return content.strip()\n    if isinstance(content, list):\n        parts = []\n        for item in content:\n            if isinstance(item, str):\n                parts.append(item)\n            elif isinstance(item, dict) and item.get(\"text\"):\n                parts.append(str(item[\"text\"]))\n        return \"\\n\".join(parts).strip()\n    return str(content).strip()\n\n\ndef post_chat(messages: list, tools: list) -> dict:\n    key = os.environ.get(\"LITELLM_API_KEY\", \"\").strip()\n    model = os.environ.get(\"LITELLM_MODEL\", \"\").strip()\n    if not key or not model:\n        raise ValueError(\"LITELLM_API_KEY and LITELLM_MODEL are required\")\n    body = json.dumps(\n        {\n            \"model\": model,\n            \"messages\": messages,\n            \"tools\": tools,\n            \"max_tokens\": 400,\n        }\n    ).encode()\n    request = Request(\n        LLM_URL,\n        data=body,\n        headers={\n            \"Authorization\": f\"Bearer {key}\",\n            \"Content-Type\": \"application/json\",\n        },\n        method=\"POST\",\n    )\n    try:\n        with urlopen(request, timeout=120) as response:\n            status = response.status\n            raw = response.read().decode()\n    except HTTPError as error:\n        detail = error.read().decode(errors=\"replace\")\n        raise ValueError(f\"llm failed: {error.code} {detail}\") from error\n    except URLError as error:\n        raise ValueError(f\"llm failed: {error.reason}\") from error\n    if status != 200:\n        raise ValueError(f\"llm failed: {status} {raw}\")\n    try:\n        result = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"llm response is not JSON\") from error\n    return result\n\n\nclass ResearchAgent(Component):\n    display_name = \"Agent\"\n    description = \"Answers a chat question from a stored tldr. Calls scrape_now only when the page is missing.\"\n    icon = \"bot\"\n    name = \"ResearchAgent\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Question\",\n            info=\"Chat question.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n        BoolInput(\n            name=\"allow_model_knowledge\",\n            display_name=\"Allow model knowledge\",\n            info=\"When off, the agent says it does not know if the tldr does not answer.\",\n            value=False,\n        ),\n        HandleInput(\n            name=\"tools\",\n            display_name=\"Tools\",\n            input_types=[\"Tool\"],\n            is_list=True,\n            required=True,\n        ),\n    ]\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def rejection(self, name: str, found: dict) -> str | None:\n        if name != \"scrape_now\":\n            return None\n        search_out = found.get(\"search_articles\")\n        get_out = found.get(\"get_article\")\n        if search_out is None:\n            return \"Call search_articles first. Pass a few words from the question.\"\n        if not self.empty_rows(search_out):\n            return \"search_articles returned a row. Call get_article with its url. Do not call scrape_now.\"\n        if get_out is not None and not self.empty_rows(get_out):\n            return \"get_article returned a row. Answer from that tldr. Do not call scrape_now.\"\n        return None\n\n    def empty_rows(self, raw: str) -> bool:\n        try:\n            rows = json.loads(raw)\n        except json.JSONDecodeError:\n            return False\n        return rows == []\n\n    def build_message(self) -> Message:\n        question = text_from(self.input_value).strip()\n        if not question:\n            raise ValueError(\"question is missing\")\n        incoming = self.tools if isinstance(self.tools, list) else [self.tools]\n        by_name = {}\n        specs = []\n        for tool in incoming:\n            if tool is None:\n                continue\n            if isinstance(tool, list):\n                raise ValueError(\"tools input is nested\")\n            name = getattr(tool, \"name\", \"\")\n            if not name:\n                raise ValueError(\"a tool is missing a name\")\n            by_name[name] = tool\n            specs.append(\n                {\n                    \"type\": \"function\",\n                    \"function\": {\n                        \"name\": name,\n                        \"description\": tool.description or \"\",\n                        \"parameters\": tool_parameters(tool),\n                    },\n                }\n            )\n        if not specs:\n            raise ValueError(\"tools are required\")\n\n        messages = [\n            {\"role\": \"system\", \"content\": system_prompt(bool(self.allow_model_knowledge))},\n            {\"role\": \"user\", \"content\": question},\n        ]\n        found = {\"search_articles\": None, \"get_article\": None}\n        for step in range(MAX_ROUNDS):\n            result = post_chat(messages, specs)\n            try:\n                message = result[\"choices\"][0][\"message\"]\n            except (KeyError, IndexError, TypeError) as error:\n                raise ValueError(\"llm response is missing choices\") from error\n            if not isinstance(message, dict):\n                raise ValueError(\"llm response is missing a message\")\n            tool_calls = message.get(\"tool_calls\") or []\n            tool_calls = sorted(\n                tool_calls,\n                key=lambda call: {\"search_articles\": 0, \"get_article\": 1, \"scrape_now\": 2}.get(\n                    (call.get(\"function\") or {}).get(\"name\"),\n                    9,\n                ),\n            )\n            if not tool_calls:\n                answer = message_text(message.get(\"content\"))\n                if not answer:\n                    raise ValueError(\"agent response is missing\")\n                self.status = answer\n                return Message(text=answer)\n\n            assistant = {\"role\": \"assistant\", \"content\": message.get(\"content\") or \"\", \"tool_calls\": []}\n            for index, call in enumerate(tool_calls):\n                function = call.get(\"function\") or {}\n                name = function.get(\"name\") or \"\"\n                raw_args = function.get(\"arguments\") if function.get(\"arguments\") is not None else \"{}\"\n                if isinstance(raw_args, str):\n                    try:\n                        arguments = json.loads(raw_args) if raw_args.strip() else {}\n                    except json.JSONDecodeError as error:\n                        raise ValueError(f\"{name} arguments are not JSON\") from error\n                elif isinstance(raw_args, dict):\n                    arguments = raw_args\n                else:\n                    raise ValueError(f\"{name} arguments are not JSON\")\n                if not isinstance(arguments, dict):\n                    raise ValueError(f\"{name} arguments are not an object\")\n                call_id = call.get(\"id\") or f\"call_{step}_{index}\"\n                assistant[\"tool_calls\"].append(\n                    {\n                        \"id\": call_id,\n                        \"type\": \"function\",\n                        \"function\": {\"name\": name, \"arguments\": json.dumps(arguments)},\n                    }\n                )\n                tool = by_name.get(name)\n                if tool is None:\n                    raise ValueError(f\"unknown tool {name}\")\n                rejection = self.rejection(name, found)\n                if rejection is None:\n                    self.log(json.dumps({\"tool\": name, \"arguments\": arguments}), name=name)\n                    try:\n                        output = tool.invoke(arguments)\n                    except Exception as error:\n                        raise ValueError(f\"{name} failed: {error}\") from error\n                    if not isinstance(output, str):\n                        output = json.dumps(output, default=str)\n                    if name in found:\n                        found[name] = output\n                else:\n                    output = rejection\n                messages.append(\n                    {\n                        \"role\": \"tool\",\n                        \"tool_call_id\": call_id,\n                        \"content\": output,\n                    }\n                )\n            messages.insert(len(messages) - len(tool_calls), assistant)\n        raise ValueError(\"tool loop stopped\")\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Question",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "Chat question.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Answers a chat question from a stored tldr. Calls scrape_now only when the page is missing.",
+            "icon": "bot",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Agent",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "allows_loop": false,
+                "group_outputs": false,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value",
+              "allow_model_knowledge",
+              "tools"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "ResearchAgent",
+              "module": "custom_components.agent",
+              "code_hash": "99bdee7f2f51",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "ChatOutput-L5out",
+        "type": "genericNode",
+        "position": {
+          "x": 1100,
+          "y": 80
+        },
+        "data": {
+          "id": "ChatOutput-L5out",
+          "type": "ChatOutput",
+          "showNode": true,
+          "node": {
+            "base_classes": [
+              "Message"
+            ],
+            "beta": false,
+            "conditional_paths": [],
+            "custom_fields": {},
+            "description": "Display a chat message in the Playground.",
+            "display_name": "Chat Output",
+            "documentation": "https://docs.langflow.org/chat-input-and-output",
+            "edited": false,
+            "field_order": [
+              "input_value",
+              "should_store_message",
+              "sender",
+              "sender_name",
+              "session_id",
+              "context_id",
+              "data_template",
+              "clean_data"
+            ],
+            "frozen": false,
+            "icon": "MessagesSquare",
+            "legacy": false,
+            "metadata": {
+              "code_hash": "0aab1c78e1dc",
+              "component_class_name": "ChatOutput",
+              "dependencies": {
+                "dependencies": [
+                  {
+                    "name": "orjson",
+                    "version": "3.11.9"
+                  },
+                  {
+                    "name": "fastapi",
+                    "version": "0.139.2"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": null
+                  }
+                ],
+                "total_dependencies": 3
+              },
+              "module": "lfx.components.input_output.chat_output.ChatOutput"
+            },
+            "minimized": true,
+            "output_types": [],
+            "outputs": [
+              {
+                "allows_loop": false,
+                "cache": true,
+                "display_name": "Output Message",
+                "group_outputs": false,
+                "method": "message_response",
+                "name": "message",
+                "selected": "Message",
+                "tool_mode": true,
+                "types": [
+                  "Message"
+                ],
+                "value": "__UNDEFINED__"
+              }
+            ],
+            "pinned": false,
+            "template": {
+              "_type": "Component",
+              "clean_data": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Basic Clean Data",
+                "dynamic": false,
+                "info": "Whether to clean data before converting to string.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "clean_data",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              },
+              "code": {
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "fileTypes": [],
+                "file_path": "",
+                "info": "",
+                "list": false,
+                "load_from_db": false,
+                "multiline": true,
+                "name": "code",
+                "password": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "type": "code",
+                "value": "from collections.abc import Generator\nfrom typing import Any\n\nimport orjson\nfrom fastapi.encoders import jsonable_encoder\n\nfrom lfx.base.io.chat import ChatComponent\nfrom lfx.helpers.data import safe_convert\nfrom lfx.inputs.inputs import BoolInput, DropdownInput, HandleInput, MessageTextInput\nfrom lfx.schema.data import Data\nfrom lfx.schema.dataframe import DataFrame\nfrom lfx.schema.message import Message\nfrom lfx.schema.properties import Source\nfrom lfx.template.field.base import Output\nfrom lfx.utils.constants import (\n    MESSAGE_SENDER_AI,\n    MESSAGE_SENDER_NAME_AI,\n    MESSAGE_SENDER_USER,\n)\n\n\nclass ChatOutput(ChatComponent):\n    display_name = \"Chat Output\"\n    description = \"Display a chat message in the Playground.\"\n    documentation: str = \"https://docs.langflow.org/chat-input-and-output\"\n    icon = \"MessagesSquare\"\n    name = \"ChatOutput\"\n    minimized = True\n\n    inputs = [\n        HandleInput(\n            name=\"input_value\",\n            display_name=\"Inputs\",\n            info=\"Message to be passed as output.\",\n            input_types=[\"Data\", \"JSON\", \"DataFrame\", \"Table\", \"Message\"],\n            required=True,\n        ),\n        BoolInput(\n            name=\"should_store_message\",\n            display_name=\"Store Messages\",\n            info=\"Store the message in the history.\",\n            value=True,\n            advanced=True,\n        ),\n        DropdownInput(\n            name=\"sender\",\n            display_name=\"Sender Type\",\n            options=[MESSAGE_SENDER_AI, MESSAGE_SENDER_USER],\n            value=MESSAGE_SENDER_AI,\n            advanced=True,\n            info=\"Type of sender.\",\n        ),\n        MessageTextInput(\n            name=\"sender_name\",\n            display_name=\"Sender Name\",\n            info=\"Name of the sender.\",\n            value=MESSAGE_SENDER_NAME_AI,\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"session_id\",\n            display_name=\"Session ID\",\n            info=\"The session ID of the chat. If empty, the current session ID parameter will be used.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"context_id\",\n            display_name=\"Context ID\",\n            info=\"The context ID of the chat. Adds an extra layer to the local memory.\",\n            value=\"\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"data_template\",\n            display_name=\"Data Template\",\n            value=\"{text}\",\n            advanced=True,\n            info=\"Template to convert Data to Text. If left empty, it will be dynamically set to the Data's text key.\",\n        ),\n        BoolInput(\n            name=\"clean_data\",\n            display_name=\"Basic Clean Data\",\n            value=True,\n            advanced=True,\n            info=\"Whether to clean data before converting to string.\",\n        ),\n    ]\n    outputs = [\n        Output(\n            display_name=\"Output Message\",\n            name=\"message\",\n            method=\"message_response\",\n        ),\n    ]\n\n    def _build_source(self, id_: str | None, display_name: str | None, source: str | None) -> Source:\n        source_dict = {}\n        if id_:\n            source_dict[\"id\"] = id_\n        if display_name:\n            source_dict[\"display_name\"] = display_name\n        if source:\n            # Handle case where source is a ChatOpenAI object\n            if hasattr(source, \"model_name\"):\n                source_dict[\"source\"] = source.model_name\n            elif hasattr(source, \"model\"):\n                source_dict[\"source\"] = str(source.model)\n            else:\n                source_dict[\"source\"] = str(source)\n        return Source(**source_dict)\n\n    async def message_response(self) -> Message:\n        # First convert the input to string if needed\n        text = self.convert_to_string()\n\n        # Get source properties\n        source, _, display_name, source_id = self.get_properties_from_source_component()\n\n        # Create or use existing Message object\n        if isinstance(self.input_value, Message) and not self.is_connected_to_chat_input():\n            message = self.input_value\n            # Update message properties\n            message.text = text\n            # Preserve existing session_id from the incoming message if it exists\n            existing_session_id = message.session_id\n        else:\n            message = Message(text=text)\n            existing_session_id = None\n\n        # Set message properties\n        message.sender = self.sender\n        message.sender_name = self.sender_name\n        # Preserve session_id from incoming message, or use component/graph session_id\n        message.session_id = (\n            self.session_id or existing_session_id or (self.graph.session_id if hasattr(self, \"graph\") else None) or \"\"\n        )\n        message.context_id = self.context_id\n        message.flow_id = self.graph.flow_id if hasattr(self, \"graph\") else None\n        message.properties.source = self._build_source(source_id, display_name, source)\n\n        # Store message if needed\n        if message.session_id and self.should_store_message:\n            stored_message = await self.send_message(message)\n            self.message.value = stored_message\n            message = stored_message\n\n        # Set accumulated token usage from all upstream LLM vertices.\n        # This must happen AFTER send_message() because streaming captures\n        # usage from chunks and would overwrite accumulated totals.\n        if hasattr(self, \"_vertex\") and self._vertex is not None:\n            accumulated_usage = self._vertex._accumulate_upstream_token_usage()  # noqa: SLF001\n            if accumulated_usage:\n                message.properties.usage = accumulated_usage\n                if self.should_store_message and message.get_id():\n                    message = await self._update_stored_message(message)\n                    await self._send_message_event(message, id_=message.get_id())\n\n        self.status = message\n        return message\n\n    def _serialize_data(self, data: Data) -> str:\n        \"\"\"Serialize Data object to JSON string.\"\"\"\n        # Convert data.data to JSON-serializable format\n        serializable_data = jsonable_encoder(data.data)\n        # Serialize with orjson, enabling pretty printing with indentation\n        json_bytes = orjson.dumps(serializable_data, option=orjson.OPT_INDENT_2)\n        # Convert bytes to string and wrap in Markdown code blocks\n        return \"```json\\n\" + json_bytes.decode(\"utf-8\") + \"\\n```\"\n\n    def _validate_input(self) -> None:\n        \"\"\"Validate the input data and raise ValueError if invalid.\"\"\"\n        if self.input_value is None:\n            msg = \"Input data cannot be None\"\n            raise ValueError(msg)\n        if isinstance(self.input_value, list) and not all(\n            isinstance(item, Message | Data | DataFrame | str) for item in self.input_value\n        ):\n            invalid_types = [\n                type(item).__name__\n                for item in self.input_value\n                if not isinstance(item, Message | Data | DataFrame | str)\n            ]\n            msg = f\"Expected Data or DataFrame or Message or str, got {invalid_types}\"\n            raise TypeError(msg)\n        if not isinstance(\n            self.input_value,\n            Message | Data | DataFrame | str | list | Generator | type(None),\n        ):\n            type_name = type(self.input_value).__name__\n            msg = f\"Expected Data or DataFrame or Message or str, Generator or None, got {type_name}\"\n            raise TypeError(msg)\n\n    def convert_to_string(self) -> str | Generator[Any, None, None]:\n        \"\"\"Convert input data to string with proper error handling.\"\"\"\n        self._validate_input()\n        clean_data: bool = getattr(self, \"clean_data\", False)\n        if isinstance(self.input_value, list):\n            return \"\\n\".join([safe_convert(item, clean_data=clean_data) for item in self.input_value])\n        if isinstance(self.input_value, Generator):\n            return self.input_value\n        return safe_convert(self.input_value, clean_data=clean_data)\n"
+              },
+              "context_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Context ID",
+                "dynamic": false,
+                "info": "The context ID of the chat. Adds an extra layer to the local memory.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "context_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "data_template": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Data Template",
+                "dynamic": false,
+                "info": "Template to convert Data to Text. If left empty, it will be dynamically set to the Data's text key.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "data_template",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "{text}"
+              },
+              "input_value": {
+                "_input_type": "HandleInput",
+                "advanced": false,
+                "api_editable": false,
+                "display_name": "Inputs",
+                "dynamic": false,
+                "info": "Message to be passed as output.",
+                "input_types": [
+                  "Data",
+                  "JSON",
+                  "DataFrame",
+                  "Table",
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "input_value",
+                "override_skip": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "other",
+                "value": ""
+              },
+              "sender": {
+                "_input_type": "DropdownInput",
+                "advanced": true,
+                "api_editable": false,
+                "combobox": false,
+                "dialog_inputs": {},
+                "display_name": "Sender Type",
+                "dynamic": false,
+                "external_options": {},
+                "info": "Type of sender.",
+                "name": "sender",
+                "options": [
+                  "Machine",
+                  "User"
+                ],
+                "options_metadata": [],
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "toggle": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "str",
+                "value": "Machine"
+              },
+              "sender_name": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Sender Name",
+                "dynamic": false,
+                "info": "Name of the sender.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "sender_name",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "AI"
+              },
+              "session_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Session ID",
+                "dynamic": false,
+                "info": "The session ID of the chat. If empty, the current session ID parameter will be used.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "session_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "should_store_message": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Store Messages",
+                "dynamic": false,
+                "info": "Store the message in the history.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "should_store_message",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "xy-edge__ChatInput-L5in{\u0153dataType\u0153:\u0153ChatInput\u0153,\u0153id\u0153:\u0153ChatInput-L5in\u0153,\u0153name\u0153:\u0153message\u0153,\u0153output_types\u0153:[\u0153Message\u0153]}-ResearchAgent-L5{\u0153fieldName\u0153:\u0153input_value\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153inputTypes\u0153:[\u0153Message\u0153],\u0153type\u0153:\u0153str\u0153}",
+        "source": "ChatInput-L5in",
+        "target": "ResearchAgent-L5",
+        "sourceHandle": "{\u0153dataType\u0153:\u0153ChatInput\u0153,\u0153id\u0153:\u0153ChatInput-L5in\u0153,\u0153name\u0153:\u0153message\u0153,\u0153output_types\u0153:[\u0153Message\u0153]}",
+        "targetHandle": "{\u0153fieldName\u0153:\u0153input_value\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153inputTypes\u0153:[\u0153Message\u0153],\u0153type\u0153:\u0153str\u0153}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "ChatInput",
+            "id": "ChatInput-L5in",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "ResearchAgent-L5",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__SearchArticles-L5{\u0153dataType\u0153:\u0153SearchArticles\u0153,\u0153id\u0153:\u0153SearchArticles-L5\u0153,\u0153name\u0153:\u0153api_build_tool\u0153,\u0153output_types\u0153:[\u0153Tool\u0153]}-ResearchAgent-L5{\u0153fieldName\u0153:\u0153tools\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153inputTypes\u0153:[\u0153Tool\u0153],\u0153type\u0153:\u0153other\u0153}",
+        "source": "SearchArticles-L5",
+        "target": "ResearchAgent-L5",
+        "sourceHandle": "{\u0153dataType\u0153:\u0153SearchArticles\u0153,\u0153id\u0153:\u0153SearchArticles-L5\u0153,\u0153name\u0153:\u0153api_build_tool\u0153,\u0153output_types\u0153:[\u0153Tool\u0153]}",
+        "targetHandle": "{\u0153fieldName\u0153:\u0153tools\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153inputTypes\u0153:[\u0153Tool\u0153],\u0153type\u0153:\u0153other\u0153}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "SearchArticles",
+            "id": "SearchArticles-L5",
+            "name": "api_build_tool",
+            "output_types": [
+              "Tool"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "tools",
+            "id": "ResearchAgent-L5",
+            "inputTypes": [
+              "Tool"
+            ],
+            "type": "other"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__GetArticle-L5{\u0153dataType\u0153:\u0153GetArticle\u0153,\u0153id\u0153:\u0153GetArticle-L5\u0153,\u0153name\u0153:\u0153api_build_tool\u0153,\u0153output_types\u0153:[\u0153Tool\u0153]}-ResearchAgent-L5{\u0153fieldName\u0153:\u0153tools\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153inputTypes\u0153:[\u0153Tool\u0153],\u0153type\u0153:\u0153other\u0153}",
+        "source": "GetArticle-L5",
+        "target": "ResearchAgent-L5",
+        "sourceHandle": "{\u0153dataType\u0153:\u0153GetArticle\u0153,\u0153id\u0153:\u0153GetArticle-L5\u0153,\u0153name\u0153:\u0153api_build_tool\u0153,\u0153output_types\u0153:[\u0153Tool\u0153]}",
+        "targetHandle": "{\u0153fieldName\u0153:\u0153tools\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153inputTypes\u0153:[\u0153Tool\u0153],\u0153type\u0153:\u0153other\u0153}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "GetArticle",
+            "id": "GetArticle-L5",
+            "name": "api_build_tool",
+            "output_types": [
+              "Tool"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "tools",
+            "id": "ResearchAgent-L5",
+            "inputTypes": [
+              "Tool"
+            ],
+            "type": "other"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__ScrapeNow-L5{\u0153dataType\u0153:\u0153ScrapeNow\u0153,\u0153id\u0153:\u0153ScrapeNow-L5\u0153,\u0153name\u0153:\u0153api_build_tool\u0153,\u0153output_types\u0153:[\u0153Tool\u0153]}-ResearchAgent-L5{\u0153fieldName\u0153:\u0153tools\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153inputTypes\u0153:[\u0153Tool\u0153],\u0153type\u0153:\u0153other\u0153}",
+        "source": "ScrapeNow-L5",
+        "target": "ResearchAgent-L5",
+        "sourceHandle": "{\u0153dataType\u0153:\u0153ScrapeNow\u0153,\u0153id\u0153:\u0153ScrapeNow-L5\u0153,\u0153name\u0153:\u0153api_build_tool\u0153,\u0153output_types\u0153:[\u0153Tool\u0153]}",
+        "targetHandle": "{\u0153fieldName\u0153:\u0153tools\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153inputTypes\u0153:[\u0153Tool\u0153],\u0153type\u0153:\u0153other\u0153}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "ScrapeNow",
+            "id": "ScrapeNow-L5",
+            "name": "api_build_tool",
+            "output_types": [
+              "Tool"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "tools",
+            "id": "ResearchAgent-L5",
+            "inputTypes": [
+              "Tool"
+            ],
+            "type": "other"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__ResearchAgent-L5{\u0153dataType\u0153:\u0153ResearchAgent\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153name\u0153:\u0153message\u0153,\u0153output_types\u0153:[\u0153Message\u0153]}-ChatOutput-L5out{\u0153fieldName\u0153:\u0153input_value\u0153,\u0153id\u0153:\u0153ChatOutput-L5out\u0153,\u0153inputTypes\u0153:[\u0153Data\u0153,\u0153JSON\u0153,\u0153DataFrame\u0153,\u0153Table\u0153,\u0153Message\u0153],\u0153type\u0153:\u0153other\u0153}",
+        "source": "ResearchAgent-L5",
+        "target": "ChatOutput-L5out",
+        "sourceHandle": "{\u0153dataType\u0153:\u0153ResearchAgent\u0153,\u0153id\u0153:\u0153ResearchAgent-L5\u0153,\u0153name\u0153:\u0153message\u0153,\u0153output_types\u0153:[\u0153Message\u0153]}",
+        "targetHandle": "{\u0153fieldName\u0153:\u0153input_value\u0153,\u0153id\u0153:\u0153ChatOutput-L5out\u0153,\u0153inputTypes\u0153:[\u0153Data\u0153,\u0153JSON\u0153,\u0153DataFrame\u0153,\u0153Table\u0153,\u0153Message\u0153],\u0153type\u0153:\u0153other\u0153}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "ResearchAgent",
+            "id": "ResearchAgent-L5",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "ChatOutput-L5out",
+            "inputTypes": [
+              "Data",
+              "JSON",
+              "DataFrame",
+              "Table",
+              "Message"
+            ],
+            "type": "other"
+          }
+        },
+        "animated": false,
+        "selected": false
+      }
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 40,
+      "zoom": 0.7
+    }
+  },
+  "description": "Chat question in. The agent answers from a stored tldr and scrapes only when that page is missing.",
+  "endpoint_name": "level-5-agent",
+  "is_component": false,
+  "last_tested_version": "1.13.5",
+  "name": "level_5_agent",
+  "tags": []
+}

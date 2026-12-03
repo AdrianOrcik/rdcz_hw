@@ -4,7 +4,7 @@ An agent in n8n and in LangFlow. It scrapes a public page through a local HTTP A
 
 n8n runs from [n8n/](n8n) at `http://localhost:5678`. LangFlow runs from [langflow/](langflow) at `http://localhost:7860`. Scraping is the Python service in [scraper/](scraper). Both platforms call it at `http://host.docker.internal:8000`. Scrapling is not installed in either image. Postgres for level 4 runs from [db/](db) and publishes `5433`.
 
-This checkout is the n8n half of levels 1–5, plus LangFlow levels 1–4 and the compose files. LangFlow level 5 has no flow JSON yet. The level READMEs state the check. This file does not record a verified run.
+Homework 2 is complete. n8n and LangFlow each have levels 1–5, plus the n8n, LangFlow, and Postgres compose files. The level READMEs state the check.
 
 ## Scraper
 
@@ -54,12 +54,8 @@ LangFlow: [langflow/level_4/flow.json](langflow/level_4/flow.json). The level 3 
 
 ## Level 5 — Agent
 
-Builds on level 4. The level 4 nodes stay and are the `scrape_now` tool. A chat agent answers from a stored TLDR.
+Builds on level 4. A chat agent answers from a stored TLDR. `scrape_now` runs the level 4 steps and calls `/article` and the model only when that URL is not in `articles`.
 
-n8n: [n8n/level_5/workflow.json](n8n/level_5/workflow.json). The input is a chat question. The tools are `search_articles`, `get_article`, and `scrape_now`. `scrape_now` runs this same workflow and scrapes only when that URL is not in `articles`. How to run it: [n8n/level_5/README.md](n8n/level_5/README.md).
+n8n: [n8n/level_5/workflow.json](n8n/level_5/workflow.json). The input is a chat question. The tools are `search_articles`, `get_article`, and `scrape_now`. The level 4 nodes stay and are the `scrape_now` tool. How to run it: [n8n/level_5/README.md](n8n/level_5/README.md).
 
-LangFlow: no flow JSON yet. It still has to answer a chat question from the stored TLDR and call scrape only when the page is missing.
-
-## Still to do
-
-- LangFlow JSON for level 5. Export the flow into [langflow/](langflow): the same agent.
+LangFlow: [langflow/level_5/flow.json](langflow/level_5/flow.json). The input is a chat question. The tools are `search_articles`, `get_article`, and `scrape_now`. `scrape_now` is one component that runs the level 4 steps. How to run it: [langflow/level_5/README.md](langflow/level_5/README.md).
