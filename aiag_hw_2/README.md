@@ -4,7 +4,7 @@ An agent in n8n and in LangFlow. It scrapes a public page through a local HTTP A
 
 n8n runs from [n8n/](n8n) at `http://localhost:5678`. LangFlow runs from [langflow/](langflow) at `http://localhost:7860`. Scraping is the Python service in [scraper/](scraper). Both platforms call it at `http://host.docker.internal:8000`. Scrapling is not installed in either image. Postgres for level 4 runs from [db/](db) and publishes `5433`.
 
-This checkout is the n8n half of levels 1–5, plus the n8n, LangFlow, and Postgres compose files. LangFlow has no flow JSON yet. The level READMEs state the check. This file does not record a verified run.
+This checkout is the n8n half of levels 1–5, plus LangFlow level 1 and the compose files. LangFlow levels 2–5 have no flow JSON yet. The level READMEs state the check. This file does not record a verified run.
 
 ## Scraper
 
@@ -20,7 +20,7 @@ No scraper, no model, no database. A trigger goes in. A fixed sentence comes out
 
 n8n: [n8n/level_1/workflow.json](n8n/level_1/workflow.json). Manual Trigger, then a Set node whose `message` is `hello from n8n`. How to run it: [n8n/level_1/README.md](n8n/level_1/README.md).
 
-LangFlow: the compose stack is in [langflow/docker-compose.yml](langflow/docker-compose.yml). The flow that returns `hello from langflow` is not in this folder yet. See [langflow/README.md](langflow/README.md).
+LangFlow: [langflow/level_1/flow.json](langflow/level_1/flow.json). Chat Input, then a component whose message is `hello from langflow`, then Chat Output. How to run it: [langflow/level_1/README.md](langflow/level_1/README.md).
 
 ## Level 2 — Scraper
 
@@ -62,4 +62,4 @@ LangFlow: no flow JSON yet. It still has to answer a chat question from the stor
 
 ## Still to do
 
-- LangFlow JSON for levels 1–5. Export each flow into [langflow/](langflow): `hello from langflow`, then the same scrape, then the same TLDR, then the same database check, then the same agent.
+- LangFlow JSON for levels 2–5. Export each flow into [langflow/](langflow): the same scrape, then the same TLDR, then the same database check, then the same agent.

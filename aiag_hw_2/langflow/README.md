@@ -16,4 +16,4 @@ From `rdcz_hw/aiag_hw_2/langflow`:
 docker compose up -d
 ```
 
-Open http://localhost:7860. The level 1 flow is not in this folder yet.
+Open http://localhost:7860. Level 1 is [level_1/flow.json](level_1/flow.json). How to run it: [level_1/README.md](level_1/README.md).
