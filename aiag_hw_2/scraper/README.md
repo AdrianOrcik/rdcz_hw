@@ -17,7 +17,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-The process listens on `0.0.0.0:8000`. n8n reaches it at `http://host.docker.internal:8000`.
+The process listens on `0.0.0.0:8000`. n8n and LangFlow reach it at `http://host.docker.internal:8000`.
 
 ```bash
 curl -s "http://127.0.0.1:8000/scrape?url=https://openai.com/research/index/&index=0"

@@ -16,4 +16,4 @@ From `rdcz_hw/aiag_hw_2/langflow`:
 docker compose up -d
 ```
 
-Open http://localhost:7860. Level 1 is [level_1/flow.json](level_1/flow.json). How to run it: [level_1/README.md](level_1/README.md).
+Open http://localhost:7860. Level 1 is [level_1/flow.json](level_1/flow.json). How to run it: [level_1/README.md](level_1/README.md). Level 2 is [level_2/flow.json](level_2/flow.json). How to run it: [level_2/README.md](level_2/README.md).
