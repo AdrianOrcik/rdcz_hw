@@ -4,7 +4,7 @@ An agent in n8n and in LangFlow. It scrapes a public page through a local HTTP A
 
 n8n runs from [n8n/](n8n) at `http://localhost:5678`. LangFlow runs from [langflow/](langflow) at `http://localhost:7860`. Scraping is the Python service in [scraper/](scraper). Both platforms call it at `http://host.docker.internal:8000`. Scrapling is not installed in either image. Postgres for level 4 runs from [db/](db) and publishes `5433`.
 
-This checkout is the n8n half of levels 1–5, plus LangFlow levels 1–2 and the compose files. LangFlow levels 3–5 have no flow JSON yet. The level READMEs state the check. This file does not record a verified run.
+This checkout is the n8n half of levels 1–5, plus LangFlow levels 1–3 and the compose files. LangFlow levels 4–5 have no flow JSON yet. The level READMEs state the check. This file does not record a verified run.
 
 ## Scraper
 
@@ -40,7 +40,7 @@ n8n: [n8n/level_3/workflow.json](n8n/level_3/workflow.json). Five nodes: `Select
 
 The assignment names `OPENAI_API_KEY`. This workflow calls the local LiteLLM proxy at `127.0.0.1:4000` with `$env.LITELLM_API_KEY` and `$env.LITELLM_MODEL`. Those values live in `scraper/.env`, which is not in git. The JSON names the variables only. The proxy itself is outside this repo (lesson `11_litellm`, started from `~/Documents/GitHub/ai-proxy`).
 
-LangFlow: no flow JSON yet. It still has to scrape the same card, call a model, and return a short summary.
+LangFlow: [langflow/level_3/flow.json](langflow/level_3/flow.json). Five components: `Select card` (`/scrape`), `Fetch article` (`/article`), `Build prompt`, `Convert to LLM`, `Set fields`. The last component prints the card fields and `tldr`. It does not print the article. `index` is a field on `Select card`. The JSON names `LITELLM_API_KEY` and `LITELLM_MODEL`. The container reads them from `scraper/.env`. How to run it: [langflow/level_3/README.md](langflow/level_3/README.md).
 
 ## Level 4 — Database
 
@@ -62,4 +62,4 @@ LangFlow: no flow JSON yet. It still has to answer a chat question from the stor
 
 ## Still to do
 
-- LangFlow JSON for levels 3–5. Export each flow into [langflow/](langflow): the same TLDR, then the same database check, then the same agent.
+- LangFlow JSON for levels 4–5. Export each flow into [langflow/](langflow): the same database check, then the same agent.
