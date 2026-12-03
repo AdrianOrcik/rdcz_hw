@@ -4,7 +4,7 @@ An agent in n8n and in LangFlow. It scrapes a public page through a local HTTP A
 
 n8n runs from [n8n/](n8n) at `http://localhost:5678`. LangFlow runs from [langflow/](langflow) at `http://localhost:7860`. Scraping is the Python service in [scraper/](scraper). Both platforms call it at `http://host.docker.internal:8000`. Scrapling is not installed in either image. Postgres for level 4 runs from [db/](db) and publishes `5433`.
 
-This checkout is the n8n half of levels 1–5, plus LangFlow levels 1–3 and the compose files. LangFlow levels 4–5 have no flow JSON yet. The level READMEs state the check. This file does not record a verified run.
+This checkout is the n8n half of levels 1–5, plus LangFlow levels 1–4 and the compose files. LangFlow level 5 has no flow JSON yet. The level READMEs state the check. This file does not record a verified run.
 
 ## Scraper
 
@@ -50,7 +50,7 @@ The database is [db/](db), not the course stack. From a container the host is `h
 
 n8n: [n8n/level_4/workflow.json](n8n/level_4/workflow.json). `Create table` makes `articles`. `LookupArticle` reads the card's `article_url`. A stored row ends at `Set cached` and does not call `/article` or the model. A missing row follows level 3 and `InsertArticle` writes `url`, `title`, `text`, and `tldr`. How to run it: [n8n/level_4/README.md](n8n/level_4/README.md).
 
-LangFlow: no flow JSON yet. It still has to store the page and return the stored TLDR on the second run.
+LangFlow: [langflow/level_4/flow.json](langflow/level_4/flow.json). The level 3 components stay. `Lookup article` reads `article_url`. A stored row ends at `Set cached` and does not call `/article` or the model. A missing row follows level 3 and `Insert article` writes `url`, `title`, `text`, and `tldr` before `Set fields`. The container reads the database password from `db/.env`. How to run it: [langflow/level_4/README.md](langflow/level_4/README.md).
 
 ## Level 5 — Agent
 
@@ -62,4 +62,4 @@ LangFlow: no flow JSON yet. It still has to answer a chat question from the stor
 
 ## Still to do
 
-- LangFlow JSON for levels 4–5. Export each flow into [langflow/](langflow): the same database check, then the same agent.
+- LangFlow JSON for level 5. Export the flow into [langflow/](langflow): the same agent.

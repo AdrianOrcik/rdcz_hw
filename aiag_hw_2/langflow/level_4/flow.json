@@ -1,0 +1,2464 @@
+{
+  "data": {
+    "nodes": [
+      {
+        "id": "ChatInput-L4in",
+        "type": "genericNode",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "data": {
+          "id": "ChatInput-L4in",
+          "type": "ChatInput",
+          "showNode": true,
+          "node": {
+            "base_classes": [
+              "Message"
+            ],
+            "beta": false,
+            "conditional_paths": [],
+            "custom_fields": {},
+            "description": "Get chat inputs from the Playground.",
+            "display_name": "Chat Input",
+            "documentation": "https://docs.langflow.org/chat-input-and-output",
+            "edited": false,
+            "field_order": [
+              "input_value",
+              "should_store_message",
+              "sender",
+              "sender_name",
+              "session_id",
+              "context_id",
+              "files"
+            ],
+            "frozen": false,
+            "icon": "MessagesSquare",
+            "legacy": false,
+            "metadata": {
+              "code_hash": "45974e6b1909",
+              "component_class_name": "ChatInput",
+              "dependencies": {
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": null
+                  }
+                ],
+                "total_dependencies": 1
+              },
+              "module": "lfx.components.input_output.chat.ChatInput"
+            },
+            "minimized": true,
+            "output_types": [],
+            "outputs": [
+              {
+                "allows_loop": false,
+                "cache": true,
+                "display_name": "Chat Message",
+                "group_outputs": false,
+                "method": "message_response",
+                "name": "message",
+                "selected": "Message",
+                "tool_mode": true,
+                "types": [
+                  "Message"
+                ],
+                "value": "__UNDEFINED__"
+              }
+            ],
+            "pinned": false,
+            "template": {
+              "_type": "Component",
+              "code": {
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "fileTypes": [],
+                "file_path": "",
+                "info": "",
+                "list": false,
+                "load_from_db": false,
+                "multiline": true,
+                "name": "code",
+                "password": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "type": "code",
+                "value": "from lfx.base.data.utils import IMG_FILE_TYPES, TEXT_FILE_TYPES\nfrom lfx.base.io.chat import ChatComponent\nfrom lfx.inputs.inputs import BoolInput\nfrom lfx.io import (\n    DropdownInput,\n    FileInput,\n    MessageTextInput,\n    MultilineInput,\n    Output,\n)\nfrom lfx.schema.image import get_file_paths\nfrom lfx.schema.message import Message\nfrom lfx.services.deps import get_settings_service\nfrom lfx.utils.constants import (\n    MESSAGE_SENDER_AI,\n    MESSAGE_SENDER_NAME_USER,\n    MESSAGE_SENDER_USER,\n)\nfrom lfx.utils.file_path_security import (\n    component_file_access_scopes,\n    enforce_local_file_access,\n    is_local_file_access_restricted,\n)\n\n\nclass ChatInput(ChatComponent):\n    display_name = \"Chat Input\"\n    description = \"Get chat inputs from the Playground.\"\n    documentation: str = \"https://docs.langflow.org/chat-input-and-output\"\n    icon = \"MessagesSquare\"\n    name = \"ChatInput\"\n    minimized = True\n\n    inputs = [\n        MultilineInput(\n            name=\"input_value\",\n            display_name=\"Input Text\",\n            value=\"\",\n            info=\"Message to be passed as input.\",\n            input_types=[],\n        ),\n        BoolInput(\n            name=\"should_store_message\",\n            display_name=\"Store Messages\",\n            info=\"Store the message in the history.\",\n            value=True,\n            advanced=True,\n        ),\n        DropdownInput(\n            name=\"sender\",\n            display_name=\"Sender Type\",\n            options=[MESSAGE_SENDER_AI, MESSAGE_SENDER_USER],\n            value=MESSAGE_SENDER_USER,\n            info=\"Type of sender.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"sender_name\",\n            display_name=\"Sender Name\",\n            info=\"Name of the sender.\",\n            value=MESSAGE_SENDER_NAME_USER,\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"session_id\",\n            display_name=\"Session ID\",\n            info=\"The session ID of the chat. If empty, the current session ID parameter will be used.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"context_id\",\n            display_name=\"Context ID\",\n            info=\"The context ID of the chat. Adds an extra layer to the local memory.\",\n            value=\"\",\n            advanced=True,\n        ),\n        FileInput(\n            name=\"files\",\n            display_name=\"Files\",\n            file_types=TEXT_FILE_TYPES + IMG_FILE_TYPES,\n            info=\"Files to be sent with the message.\",\n            advanced=True,\n            is_list=True,\n            temp_file=True,\n        ),\n    ]\n    outputs = [\n        Output(display_name=\"Chat Message\", name=\"message\", method=\"message_response\"),\n    ]\n\n    async def message_response(self) -> Message:\n        # Ensure files is a list and filter out empty/None values\n        files = self.files if self.files else []\n        if files and not isinstance(files, list):\n            files = [files]\n        # Filter out None/empty values\n        files = [f for f in files if f is not None and f != \"\"]\n\n        # Build endpoints inject caller-controlled file references directly into\n        # ChatInput. Resolve and validate local references before the Message can\n        # later read them while constructing model attachment content.\n        if files:\n            settings_service = get_settings_service()\n            storage_type = getattr(getattr(settings_service, \"settings\", None), \"storage_type\", \"local\")\n            # The storage factory falls back to local storage for unsupported\n            # values, so only the explicitly configured S3 backend may bypass\n            # filesystem containment.\n            if str(storage_type).lower() != \"s3\" and is_local_file_access_restricted():\n                scope_ids = list(component_file_access_scopes(self))\n                # Public executions replace graph.flow_id with a per-visitor\n                # virtual ID. Only the server-populated source provenance may\n                # restore the already-validated public attachment namespace.\n                source_flow_id = getattr(self.graph, \"source_flow_id\", None)\n                if source_flow_id:\n                    scope_ids.append(source_flow_id)\n                for file_path in get_file_paths(files):\n                    enforce_local_file_access(file_path, scope_ids=scope_ids)\n\n        session_id = self.session_id or self.graph.session_id or \"\"\n        message = await Message.create(\n            text=self.input_value,\n            sender=self.sender,\n            sender_name=self.sender_name,\n            session_id=session_id,\n            context_id=self.context_id,\n            files=files,\n        )\n        if session_id and isinstance(message, Message) and self.should_store_message:\n            stored_message = await self.send_message(\n                message,\n            )\n            self.message.value = stored_message\n            message = stored_message\n\n        self.status = message\n        return message\n"
+              },
+              "context_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Context ID",
+                "dynamic": false,
+                "info": "The context ID of the chat. Adds an extra layer to the local memory.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "context_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "files": {
+                "_input_type": "FileInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Files",
+                "dynamic": false,
+                "fileTypes": [
+                  "csv",
+                  "json",
+                  "pdf",
+                  "txt",
+                  "md",
+                  "mdx",
+                  "yaml",
+                  "yml",
+                  "xml",
+                  "html",
+                  "htm",
+                  "docx",
+                  "py",
+                  "sh",
+                  "sql",
+                  "js",
+                  "ts",
+                  "tsx",
+                  "jpg",
+                  "jpeg",
+                  "png",
+                  "bmp",
+                  "image"
+                ],
+                "file_path": "",
+                "info": "Files to be sent with the message.",
+                "list": true,
+                "list_add_label": "Add More",
+                "name": "files",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "temp_file": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "file",
+                "value": ""
+              },
+              "input_value": {
+                "_input_type": "MultilineInput",
+                "advanced": false,
+                "ai_enabled": false,
+                "api_editable": false,
+                "copy_field": false,
+                "display_name": "Input Text",
+                "dynamic": false,
+                "info": "Message to be passed as input.",
+                "input_types": [],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "multiline": true,
+                "name": "input_value",
+                "override_skip": false,
+                "password": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "sender": {
+                "_input_type": "DropdownInput",
+                "advanced": true,
+                "api_editable": false,
+                "combobox": false,
+                "dialog_inputs": {},
+                "display_name": "Sender Type",
+                "dynamic": false,
+                "external_options": {},
+                "info": "Type of sender.",
+                "name": "sender",
+                "options": [
+                  "Machine",
+                  "User"
+                ],
+                "options_metadata": [],
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "toggle": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "str",
+                "value": "User"
+              },
+              "sender_name": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Sender Name",
+                "dynamic": false,
+                "info": "Name of the sender.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "sender_name",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "User"
+              },
+              "session_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Session ID",
+                "dynamic": false,
+                "info": "The session ID of the chat. If empty, the current session ID parameter will be used.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "session_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "should_store_message": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Store Messages",
+                "dynamic": false,
+                "info": "Store the message in the history.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "should_store_message",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "CreateTable-L4a",
+        "type": "genericNode",
+        "position": {
+          "x": 340,
+          "y": 0
+        },
+        "data": {
+          "id": "CreateTable-L4a",
+          "type": "CreateTable",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import os\n\nimport psycopg\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\nDDL = \"\"\"CREATE TABLE IF NOT EXISTS articles (\n    url        TEXT PRIMARY KEY,\n    title      TEXT NOT NULL,\n    text       TEXT NOT NULL,\n    tldr       TEXT NOT NULL,\n    scraped_at TIMESTAMP NOT NULL DEFAULT now()\n)\"\"\"\n\ndef connect():\n    user = os.environ.get(\"POSTGRES_USER\", \"\").strip()\n    password = os.environ.get(\"POSTGRES_PASSWORD\", \"\").strip()\n    database = os.environ.get(\"POSTGRES_DB\", \"\").strip()\n    if not user or not password or not database:\n        raise ValueError(\"POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB are required\")\n    return psycopg.connect(\n        host=\"host.docker.internal\",\n        port=5433,\n        dbname=database,\n        user=user,\n        password=password,\n        sslmode=\"disable\",\n        connect_timeout=10,\n    )\n\nclass CreateTable(Component):\n    display_name = \"Create table\"\n    description = \"Creates articles if it is missing.\"\n    icon = \"table\"\n    name = \"CreateTable\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Trigger\",\n            info=\"Ignored. Any message starts the flow.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        _ = self.input_value\n        with connect() as conn:\n            conn.execute(DDL)\n            conn.commit()\n        self.status = \"articles\"\n        return Message(text=\"\")\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Trigger",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "Ignored. Any message starts the flow.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Creates articles if it is missing.",
+            "icon": "table",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Create table",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "CreateTable",
+              "module": "custom_components.create_table",
+              "code_hash": "e78c0c9904a5",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "SelectCard-L4b",
+        "type": "genericNode",
+        "position": {
+          "x": 680,
+          "y": 0
+        },
+        "data": {
+          "id": "SelectCard-L4b",
+          "type": "SelectCard",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nfrom urllib.error import HTTPError, URLError\nfrom urllib.parse import urlencode\nfrom urllib.request import urlopen\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import IntInput, MessageTextInput, Output\nfrom lfx.schema.message import Message\n\nPAGE_URL = \"https://openai.com/research/index/\"\nFIELDS = (\"index\", \"category\", \"date\", \"header\", \"subheader\", \"article_url\")\n\ndef get_json(url: str) -> dict:\n    try:\n        with urlopen(url, timeout=120) as response:\n            status = response.status\n            raw = response.read().decode()\n    except HTTPError as error:\n        body = error.read().decode(errors=\"replace\")\n        raise ValueError(f\"request failed: {error.code} {body}\") from error\n    except URLError as error:\n        raise ValueError(f\"request failed: {error.reason}\") from error\n    if status != 200:\n        raise ValueError(f\"request failed: {status} {raw}\")\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"response is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"response is not a JSON object\")\n    return payload\n\n\nclass SelectCard(Component):\n    display_name = \"Select card\"\n    description = \"Calls /scrape and returns one research card. The trigger text is ignored.\"\n    icon = \"globe\"\n    name = \"SelectCard\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Trigger\",\n            info=\"Ignored. Any message starts the flow.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n        IntInput(\n            name=\"card_index\",\n            display_name=\"Index\",\n            info=\"0 is the latest card. A higher index is an older card.\",\n            value=0,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        _ = self.input_value\n        try:\n            index = int(self.card_index)\n        except (TypeError, ValueError) as error:\n            raise ValueError(\"index must be an integer\") from error\n        if index < 0:\n            raise ValueError(\"index must be >= 0\")\n\n        url = \"http://host.docker.internal:8000/scrape?\" + urlencode(\n            {\"url\": PAGE_URL, \"index\": index}\n        )\n        payload = get_json(url)\n        missing = [name for name in FIELDS if payload.get(name) in (None, \"\")]\n        if missing:\n            raise ValueError(f\"scrape response is missing {', '.join(missing)}\")\n\n        text = json.dumps(payload)\n        self.status = text\n        return Message(text=text)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Trigger",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "Ignored. Any message starts the flow.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              },
+              "card_index": {
+                "_input_type": "IntInput",
+                "advanced": false,
+                "api_editable": false,
+                "display_name": "Index",
+                "dynamic": false,
+                "info": "0 is the latest card. A higher index is an older card.",
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "card_index",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "int",
+                "value": 0
+              }
+            },
+            "description": "Calls /scrape and returns one research card. The trigger text is ignored.",
+            "icon": "globe",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Select card",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value",
+              "card_index"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "SelectCard",
+              "module": "custom_components.select_card",
+              "code_hash": "eb58235ae0b0",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "LookupArticle-L4c",
+        "type": "genericNode",
+        "position": {
+          "x": 1020,
+          "y": 0
+        },
+        "data": {
+          "id": "LookupArticle-L4c",
+          "type": "LookupArticle",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nimport os\n\nimport psycopg\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\ndef connect():\n    user = os.environ.get(\"POSTGRES_USER\", \"\").strip()\n    password = os.environ.get(\"POSTGRES_PASSWORD\", \"\").strip()\n    database = os.environ.get(\"POSTGRES_DB\", \"\").strip()\n    if not user or not password or not database:\n        raise ValueError(\"POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB are required\")\n    return psycopg.connect(\n        host=\"host.docker.internal\",\n        port=5433,\n        dbname=database,\n        user=user,\n        password=password,\n        sslmode=\"disable\",\n        connect_timeout=10,\n    )\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef payload_from(value) -> dict:\n    raw = text_from(value)\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"input is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"input is not a JSON object\")\n    return payload\n\nclass LookupArticle(Component):\n    display_name = \"Lookup article\"\n    description = \"Reads the card URL from articles. A missing row has an empty tldr.\"\n    icon = \"search\"\n    name = \"LookupArticle\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Card\",\n            info=\"JSON from Select card.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        payload = payload_from(self.input_value)\n        article_url = payload.get(\"article_url\")\n        if not article_url:\n            raise ValueError(\"scrape response is missing article_url\")\n        with connect() as conn:\n            row = conn.execute(\n                \"SELECT tldr FROM articles WHERE url = %s\",\n                (article_url,),\n            ).fetchone()\n        payload[\"tldr\"] = row[0] if row and row[0] else \"\"\n        text = json.dumps(payload)\n        self.status = \"cached\" if payload[\"tldr\"] else \"missing\"\n        return Message(text=text)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Card",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "JSON from Select card.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Reads the card URL from articles. A missing row has an empty tldr.",
+            "icon": "search",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Lookup article",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "LookupArticle",
+              "module": "custom_components.lookup_article",
+              "code_hash": "6a5c73d5730c",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "RowExists-L4d",
+        "type": "genericNode",
+        "position": {
+          "x": 1360,
+          "y": 0
+        },
+        "data": {
+          "id": "RowExists-L4d",
+          "type": "RowExists",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef payload_from(value) -> dict:\n    raw = text_from(value)\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"input is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"input is not a JSON object\")\n    return payload\n\nclass RowExists(Component):\n    display_name = \"Row exists\"\n    description = \"Sends a stored tldr one way and a missing row the other.\"\n    icon = \"split\"\n    name = \"RowExists\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Lookup\",\n            info=\"JSON from Lookup article.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Cached\", name=\"cached\", method=\"cached_result\", group_outputs=True),\n        Output(display_name=\"Missing\", name=\"missing\", method=\"missing_result\", group_outputs=True),\n    ]\n\n    def cached_result(self) -> Message:\n        payload = payload_from(self.input_value)\n        if str(payload.get(\"tldr\") or \"\").strip():\n            self.stop(\"missing\")\n            self.status = \"cached\"\n            return Message(text=json.dumps(payload))\n        self.stop(\"cached\")\n        return Message(text=\"\")\n\n    def missing_result(self) -> Message:\n        payload = payload_from(self.input_value)\n        if not str(payload.get(\"tldr\") or \"\").strip():\n            self.stop(\"cached\")\n            self.status = \"missing\"\n            return Message(text=json.dumps(payload))\n        self.stop(\"missing\")\n        return Message(text=\"\")\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Lookup",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "JSON from Lookup article.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Sends a stored tldr one way and a missing row the other.",
+            "icon": "split",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Row exists",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "cached",
+                "hidden": null,
+                "display_name": "Cached",
+                "method": "cached_result",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": true,
+                "options": null,
+                "tool_mode": true
+              },
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "missing",
+                "hidden": null,
+                "display_name": "Missing",
+                "method": "missing_result",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": true,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "RowExists",
+              "module": "custom_components.row_exists",
+              "code_hash": "92d60e42d0a9",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "SetCached-L4e",
+        "type": "genericNode",
+        "position": {
+          "x": 1700,
+          "y": -180
+        },
+        "data": {
+          "id": "SetCached-L4e",
+          "type": "SetCached",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\nFIELDS = (\"index\", \"category\", \"date\", \"header\", \"subheader\", \"tldr\")\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef payload_from(value) -> dict:\n    raw = text_from(value)\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"input is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"input is not a JSON object\")\n    return payload\n\nclass SetCached(Component):\n    display_name = \"Set cached\"\n    description = \"Prints the card fields and the stored tldr. It does not scrape or call the model.\"\n    icon = \"list\"\n    name = \"SetCached\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Cached\",\n            info=\"JSON from Row exists.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        payload = payload_from(self.input_value)\n        missing = [name for name in FIELDS if payload.get(name) in (None, \"\")]\n        if missing:\n            raise ValueError(f\"response is missing {', '.join(missing)}\")\n        text = \"\\n\".join(f\"{name}: {payload[name]}\" for name in FIELDS)\n        self.status = text\n        return Message(text=text)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Cached",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "JSON from Row exists.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Prints the card fields and the stored tldr. It does not scrape or call the model.",
+            "icon": "list",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Set cached",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "SetCached",
+              "module": "custom_components.set_cached",
+              "code_hash": "bfd50b1001f7",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "FetchArticle-L4f",
+        "type": "genericNode",
+        "position": {
+          "x": 1700,
+          "y": 220
+        },
+        "data": {
+          "id": "FetchArticle-L4f",
+          "type": "FetchArticle",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nfrom urllib.error import HTTPError, URLError\nfrom urllib.parse import urlencode\nfrom urllib.request import urlopen\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\ndef get_json(url: str) -> dict:\n    try:\n        with urlopen(url, timeout=120) as response:\n            status = response.status\n            raw = response.read().decode()\n    except HTTPError as error:\n        body = error.read().decode(errors=\"replace\")\n        raise ValueError(f\"request failed: {error.code} {body}\") from error\n    except URLError as error:\n        raise ValueError(f\"request failed: {error.reason}\") from error\n    if status != 200:\n        raise ValueError(f\"request failed: {status} {raw}\")\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"response is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"response is not a JSON object\")\n    return payload\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef payload_from(value) -> dict:\n    raw = text_from(value)\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"input is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"input is not a JSON object\")\n    return payload\n\n\nclass FetchArticle(Component):\n    display_name = \"Fetch article\"\n    description = \"Calls /article with the card article_url and adds the text.\"\n    icon = \"file-text\"\n    name = \"FetchArticle\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Card\",\n            info=\"JSON from Select card.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        payload = payload_from(self.input_value)\n        article_url = payload.get(\"article_url\")\n        if not article_url:\n            raise ValueError(\"scrape response is missing article_url\")\n        url = \"http://host.docker.internal:8000/article?\" + urlencode({\"url\": article_url})\n        article = get_json(url)\n        text = article.get(\"text\")\n        if not text:\n            raise ValueError(\"article response is missing text\")\n        payload[\"text\"] = text\n        dumped = json.dumps(payload)\n        self.status = dumped\n        return Message(text=dumped)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Card",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "JSON from Select card.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Calls /article with the card article_url and adds the text.",
+            "icon": "file-text",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Fetch article",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "FetchArticle",
+              "module": "custom_components.fetch_article",
+              "code_hash": "d94311b85d3a",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "BuildPrompt-L4g",
+        "type": "genericNode",
+        "position": {
+          "x": 2040,
+          "y": 220
+        },
+        "data": {
+          "id": "BuildPrompt-L4g",
+          "type": "BuildPrompt",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef payload_from(value) -> dict:\n    raw = text_from(value)\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"input is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"input is not a JSON object\")\n    return payload\n\n\nclass BuildPrompt(Component):\n    display_name = \"Build prompt\"\n    description = \"Writes the TLDR instruction. The article stays in this message.\"\n    icon = \"message-square\"\n    name = \"BuildPrompt\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Article\",\n            info=\"JSON from Fetch article.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        payload = payload_from(self.input_value)\n        missing = [name for name in (\"header\", \"subheader\", \"text\") if payload.get(name) in (None, \"\")]\n        if missing:\n            raise ValueError(f\"article response is missing {', '.join(missing)}\")\n        payload[\"prompt\"] = (\n            \"Write a TLDR of this article in a few sentences. Do not repeat the full text.\\n\\n\"\n            f\"Title: {payload['header']}\\n\"\n            f\"Summary line: {payload['subheader']}\\n\\n\"\n            f\"{payload['text']}\"\n        )\n        dumped = json.dumps(payload)\n        self.status = dumped\n        return Message(text=dumped)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Article",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "JSON from Fetch article.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Writes the TLDR instruction. The article stays in this message.",
+            "icon": "message-square",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Build prompt",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "BuildPrompt",
+              "module": "custom_components.build_prompt",
+              "code_hash": "c4b4928a705a",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "ConvertToLLM-L4h",
+        "type": "genericNode",
+        "position": {
+          "x": 2380,
+          "y": 220
+        },
+        "data": {
+          "id": "ConvertToLLM-L4h",
+          "type": "ConvertToLLM",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nimport os\nfrom urllib.error import HTTPError, URLError\nfrom urllib.request import Request, urlopen\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\nLLM_URL = \"http://host.docker.internal:4000/v1/chat/completions\"\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef payload_from(value) -> dict:\n    raw = text_from(value)\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"input is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"input is not a JSON object\")\n    return payload\n\n\nclass ConvertToLLM(Component):\n    display_name = \"Convert to LLM\"\n    description = \"Posts the prompt to the LiteLLM proxy.\"\n    icon = \"bot\"\n    name = \"ConvertToLLM\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Prompt\",\n            info=\"JSON from Build prompt.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        payload = payload_from(self.input_value)\n        prompt = payload.get(\"prompt\")\n        if not prompt:\n            raise ValueError(\"prompt is missing\")\n        key = os.environ.get(\"LITELLM_API_KEY\", \"\").strip()\n        model = os.environ.get(\"LITELLM_MODEL\", \"\").strip()\n        if not key or not model:\n            raise ValueError(\"LITELLM_API_KEY and LITELLM_MODEL are required\")\n        body = json.dumps(\n            {\n                \"model\": model,\n                \"messages\": [{\"role\": \"user\", \"content\": prompt}],\n                \"max_tokens\": 200,\n            }\n        ).encode()\n        request = Request(\n            LLM_URL,\n            data=body,\n            headers={\n                \"Authorization\": f\"Bearer {key}\",\n                \"Content-Type\": \"application/json\",\n            },\n            method=\"POST\",\n        )\n        try:\n            with urlopen(request, timeout=120) as response:\n                status = response.status\n                raw = response.read().decode()\n        except HTTPError as error:\n            detail = error.read().decode(errors=\"replace\")\n            raise ValueError(f\"llm failed: {error.code} {detail}\") from error\n        except URLError as error:\n            raise ValueError(f\"llm failed: {error.reason}\") from error\n        if status != 200:\n            raise ValueError(f\"llm failed: {status} {raw}\")\n        try:\n            result = json.loads(raw)\n        except json.JSONDecodeError as error:\n            raise ValueError(\"llm response is not JSON\") from error\n        try:\n            tldr = result[\"choices\"][0][\"message\"][\"content\"]\n        except (KeyError, IndexError, TypeError) as error:\n            raise ValueError(\"llm response is missing choices\") from error\n        if not isinstance(tldr, str) or not tldr.strip():\n            raise ValueError(\"llm response is missing tldr\")\n        payload[\"tldr\"] = tldr.strip()\n        dumped = json.dumps(payload)\n        self.status = dumped\n        return Message(text=dumped)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Prompt",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "JSON from Build prompt.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Posts the prompt to the LiteLLM proxy.",
+            "icon": "bot",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Convert to LLM",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "ConvertToLLM",
+              "module": "custom_components.convert_to_llm",
+              "code_hash": "2cafb99ebd42",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "InsertArticle-L4i",
+        "type": "genericNode",
+        "position": {
+          "x": 2720,
+          "y": 220
+        },
+        "data": {
+          "id": "InsertArticle-L4i",
+          "type": "InsertArticle",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\nimport os\n\nimport psycopg\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\ndef connect():\n    user = os.environ.get(\"POSTGRES_USER\", \"\").strip()\n    password = os.environ.get(\"POSTGRES_PASSWORD\", \"\").strip()\n    database = os.environ.get(\"POSTGRES_DB\", \"\").strip()\n    if not user or not password or not database:\n        raise ValueError(\"POSTGRES_USER, POSTGRES_PASSWORD, and POSTGRES_DB are required\")\n    return psycopg.connect(\n        host=\"host.docker.internal\",\n        port=5433,\n        dbname=database,\n        user=user,\n        password=password,\n        sslmode=\"disable\",\n        connect_timeout=10,\n    )\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef payload_from(value) -> dict:\n    raw = text_from(value)\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"input is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"input is not a JSON object\")\n    return payload\n\nclass InsertArticle(Component):\n    display_name = \"Insert article\"\n    description = \"Writes url, title, text, and tldr. scraped_at is the column default.\"\n    icon = \"database\"\n    name = \"InsertArticle\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Result\",\n            info=\"JSON from Convert to LLM.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        payload = payload_from(self.input_value)\n        missing = [\n            name\n            for name in (\"article_url\", \"header\", \"text\", \"tldr\")\n            if payload.get(name) in (None, \"\")\n        ]\n        if missing:\n            raise ValueError(f\"response is missing {', '.join(missing)}\")\n        with connect() as conn:\n            conn.execute(\n                \"INSERT INTO articles (url, title, text, tldr) VALUES (%s, %s, %s, %s)\",\n                (payload[\"article_url\"], payload[\"header\"], payload[\"text\"], payload[\"tldr\"]),\n            )\n            conn.commit()\n        self.status = \"inserted\"\n        return Message(text=json.dumps(payload))\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Result",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "JSON from Convert to LLM.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Writes url, title, text, and tldr. scraped_at is the column default.",
+            "icon": "database",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Insert article",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "InsertArticle",
+              "module": "custom_components.insert_article",
+              "code_hash": "da679030f809",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "SetFields-L4j",
+        "type": "genericNode",
+        "position": {
+          "x": 3060,
+          "y": 220
+        },
+        "data": {
+          "id": "SetFields-L4j",
+          "type": "SetFields",
+          "showNode": true,
+          "node": {
+            "template": {
+              "_type": "Component",
+              "code": {
+                "type": "code",
+                "required": true,
+                "placeholder": "",
+                "list": false,
+                "show": true,
+                "multiline": true,
+                "value": "import json\n\nfrom lfx.custom.custom_component.component import Component\nfrom lfx.io import MessageTextInput, Output\nfrom lfx.schema.message import Message\n\nFIELDS = (\"index\", \"category\", \"date\", \"header\", \"subheader\", \"tldr\")\n\ndef text_from(value) -> str:\n    if hasattr(value, \"text\"):\n        return value.text or \"\"\n    if value is None:\n        return \"\"\n    return str(value)\n\n\ndef payload_from(value) -> dict:\n    raw = text_from(value)\n    try:\n        payload = json.loads(raw)\n    except json.JSONDecodeError as error:\n        raise ValueError(\"input is not JSON\") from error\n    if not isinstance(payload, dict):\n        raise ValueError(\"input is not a JSON object\")\n    return payload\n\n\nclass SetFields(Component):\n    display_name = \"Set fields\"\n    description = \"Prints the card fields and tldr. It does not print the article.\"\n    icon = \"list\"\n    name = \"SetFields\"\n\n    inputs = [\n        MessageTextInput(\n            name=\"input_value\",\n            display_name=\"Result\",\n            info=\"JSON from Convert to LLM.\",\n            value=\"\",\n            tool_mode=True,\n        ),\n    ]\n\n    outputs = [\n        Output(display_name=\"Message\", name=\"message\", method=\"build_message\"),\n    ]\n\n    def build_message(self) -> Message:\n        payload = payload_from(self.input_value)\n        missing = [name for name in FIELDS if payload.get(name) in (None, \"\")]\n        if missing:\n            raise ValueError(f\"response is missing {', '.join(missing)}\")\n        text = \"\\n\".join(f\"{name}: {payload[name]}\" for name in FIELDS)\n        self.status = text\n        return Message(text=text)\n",
+                "fileTypes": [],
+                "file_path": "",
+                "password": false,
+                "name": "code",
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "info": "",
+                "load_from_db": false,
+                "title_case": false
+              },
+              "input_value": {
+                "tool_mode": true,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "load_from_db": false,
+                "list": false,
+                "list_add_label": "Add More",
+                "override_skip": false,
+                "required": false,
+                "placeholder": "",
+                "show": true,
+                "name": "input_value",
+                "value": "",
+                "display_name": "Result",
+                "advanced": false,
+                "api_editable": false,
+                "input_types": [
+                  "Message"
+                ],
+                "dynamic": false,
+                "info": "JSON from Convert to LLM.",
+                "title_case": false,
+                "track_in_telemetry": false,
+                "type": "str",
+                "_input_type": "MessageTextInput"
+              }
+            },
+            "description": "Prints the card fields and tldr. It does not print the article.",
+            "icon": "list",
+            "base_classes": [
+              "Message"
+            ],
+            "display_name": "Set fields",
+            "documentation": "",
+            "minimized": false,
+            "custom_fields": {},
+            "output_types": [],
+            "pinned": false,
+            "conditional_paths": [],
+            "frozen": false,
+            "outputs": [
+              {
+                "types": [
+                  "Message"
+                ],
+                "selected": "Message",
+                "name": "message",
+                "hidden": null,
+                "display_name": "Message",
+                "method": "build_message",
+                "value": "__UNDEFINED__",
+                "cache": true,
+                "required_inputs": null,
+                "allows_loop": false,
+                "loop_types": null,
+                "group_outputs": false,
+                "options": null,
+                "tool_mode": true
+              }
+            ],
+            "field_order": [
+              "input_value"
+            ],
+            "beta": false,
+            "legacy": false,
+            "edited": false,
+            "metadata": {
+              "component_class_name": "SetFields",
+              "module": "custom_components.set_fields",
+              "code_hash": "434be2ace210",
+              "dependencies": {
+                "total_dependencies": 1,
+                "dependencies": [
+                  {
+                    "name": "lfx",
+                    "version": "1.13.5"
+                  }
+                ]
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "ChatOutput-L4out",
+        "type": "genericNode",
+        "position": {
+          "x": 3400,
+          "y": 0
+        },
+        "data": {
+          "id": "ChatOutput-L4out",
+          "type": "ChatOutput",
+          "showNode": true,
+          "node": {
+            "base_classes": [
+              "Message"
+            ],
+            "beta": false,
+            "conditional_paths": [],
+            "custom_fields": {},
+            "description": "Display a chat message in the Playground.",
+            "display_name": "Chat Output",
+            "documentation": "https://docs.langflow.org/chat-input-and-output",
+            "edited": false,
+            "field_order": [
+              "input_value",
+              "should_store_message",
+              "sender",
+              "sender_name",
+              "session_id",
+              "context_id",
+              "data_template",
+              "clean_data"
+            ],
+            "frozen": false,
+            "icon": "MessagesSquare",
+            "legacy": false,
+            "metadata": {
+              "code_hash": "0aab1c78e1dc",
+              "component_class_name": "ChatOutput",
+              "dependencies": {
+                "dependencies": [
+                  {
+                    "name": "orjson",
+                    "version": "3.11.9"
+                  },
+                  {
+                    "name": "fastapi",
+                    "version": "0.139.2"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": null
+                  }
+                ],
+                "total_dependencies": 3
+              },
+              "module": "lfx.components.input_output.chat_output.ChatOutput"
+            },
+            "minimized": true,
+            "output_types": [],
+            "outputs": [
+              {
+                "allows_loop": false,
+                "cache": true,
+                "display_name": "Output Message",
+                "group_outputs": false,
+                "method": "message_response",
+                "name": "message",
+                "selected": "Message",
+                "tool_mode": true,
+                "types": [
+                  "Message"
+                ],
+                "value": "__UNDEFINED__"
+              }
+            ],
+            "pinned": false,
+            "template": {
+              "_type": "Component",
+              "clean_data": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Basic Clean Data",
+                "dynamic": false,
+                "info": "Whether to clean data before converting to string.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "clean_data",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              },
+              "code": {
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "fileTypes": [],
+                "file_path": "",
+                "info": "",
+                "list": false,
+                "load_from_db": false,
+                "multiline": true,
+                "name": "code",
+                "password": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "type": "code",
+                "value": "from collections.abc import Generator\nfrom typing import Any\n\nimport orjson\nfrom fastapi.encoders import jsonable_encoder\n\nfrom lfx.base.io.chat import ChatComponent\nfrom lfx.helpers.data import safe_convert\nfrom lfx.inputs.inputs import BoolInput, DropdownInput, HandleInput, MessageTextInput\nfrom lfx.schema.data import Data\nfrom lfx.schema.dataframe import DataFrame\nfrom lfx.schema.message import Message\nfrom lfx.schema.properties import Source\nfrom lfx.template.field.base import Output\nfrom lfx.utils.constants import (\n    MESSAGE_SENDER_AI,\n    MESSAGE_SENDER_NAME_AI,\n    MESSAGE_SENDER_USER,\n)\n\n\nclass ChatOutput(ChatComponent):\n    display_name = \"Chat Output\"\n    description = \"Display a chat message in the Playground.\"\n    documentation: str = \"https://docs.langflow.org/chat-input-and-output\"\n    icon = \"MessagesSquare\"\n    name = \"ChatOutput\"\n    minimized = True\n\n    inputs = [\n        HandleInput(\n            name=\"input_value\",\n            display_name=\"Inputs\",\n            info=\"Message to be passed as output.\",\n            input_types=[\"Data\", \"JSON\", \"DataFrame\", \"Table\", \"Message\"],\n            required=True,\n        ),\n        BoolInput(\n            name=\"should_store_message\",\n            display_name=\"Store Messages\",\n            info=\"Store the message in the history.\",\n            value=True,\n            advanced=True,\n        ),\n        DropdownInput(\n            name=\"sender\",\n            display_name=\"Sender Type\",\n            options=[MESSAGE_SENDER_AI, MESSAGE_SENDER_USER],\n            value=MESSAGE_SENDER_AI,\n            advanced=True,\n            info=\"Type of sender.\",\n        ),\n        MessageTextInput(\n            name=\"sender_name\",\n            display_name=\"Sender Name\",\n            info=\"Name of the sender.\",\n            value=MESSAGE_SENDER_NAME_AI,\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"session_id\",\n            display_name=\"Session ID\",\n            info=\"The session ID of the chat. If empty, the current session ID parameter will be used.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"context_id\",\n            display_name=\"Context ID\",\n            info=\"The context ID of the chat. Adds an extra layer to the local memory.\",\n            value=\"\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"data_template\",\n            display_name=\"Data Template\",\n            value=\"{text}\",\n            advanced=True,\n            info=\"Template to convert Data to Text. If left empty, it will be dynamically set to the Data's text key.\",\n        ),\n        BoolInput(\n            name=\"clean_data\",\n            display_name=\"Basic Clean Data\",\n            value=True,\n            advanced=True,\n            info=\"Whether to clean data before converting to string.\",\n        ),\n    ]\n    outputs = [\n        Output(\n            display_name=\"Output Message\",\n            name=\"message\",\n            method=\"message_response\",\n        ),\n    ]\n\n    def _build_source(self, id_: str | None, display_name: str | None, source: str | None) -> Source:\n        source_dict = {}\n        if id_:\n            source_dict[\"id\"] = id_\n        if display_name:\n            source_dict[\"display_name\"] = display_name\n        if source:\n            # Handle case where source is a ChatOpenAI object\n            if hasattr(source, \"model_name\"):\n                source_dict[\"source\"] = source.model_name\n            elif hasattr(source, \"model\"):\n                source_dict[\"source\"] = str(source.model)\n            else:\n                source_dict[\"source\"] = str(source)\n        return Source(**source_dict)\n\n    async def message_response(self) -> Message:\n        # First convert the input to string if needed\n        text = self.convert_to_string()\n\n        # Get source properties\n        source, _, display_name, source_id = self.get_properties_from_source_component()\n\n        # Create or use existing Message object\n        if isinstance(self.input_value, Message) and not self.is_connected_to_chat_input():\n            message = self.input_value\n            # Update message properties\n            message.text = text\n            # Preserve existing session_id from the incoming message if it exists\n            existing_session_id = message.session_id\n        else:\n            message = Message(text=text)\n            existing_session_id = None\n\n        # Set message properties\n        message.sender = self.sender\n        message.sender_name = self.sender_name\n        # Preserve session_id from incoming message, or use component/graph session_id\n        message.session_id = (\n            self.session_id or existing_session_id or (self.graph.session_id if hasattr(self, \"graph\") else None) or \"\"\n        )\n        message.context_id = self.context_id\n        message.flow_id = self.graph.flow_id if hasattr(self, \"graph\") else None\n        message.properties.source = self._build_source(source_id, display_name, source)\n\n        # Store message if needed\n        if message.session_id and self.should_store_message:\n            stored_message = await self.send_message(message)\n            self.message.value = stored_message\n            message = stored_message\n\n        # Set accumulated token usage from all upstream LLM vertices.\n        # This must happen AFTER send_message() because streaming captures\n        # usage from chunks and would overwrite accumulated totals.\n        if hasattr(self, \"_vertex\") and self._vertex is not None:\n            accumulated_usage = self._vertex._accumulate_upstream_token_usage()  # noqa: SLF001\n            if accumulated_usage:\n                message.properties.usage = accumulated_usage\n                if self.should_store_message and message.get_id():\n                    message = await self._update_stored_message(message)\n                    await self._send_message_event(message, id_=message.get_id())\n\n        self.status = message\n        return message\n\n    def _serialize_data(self, data: Data) -> str:\n        \"\"\"Serialize Data object to JSON string.\"\"\"\n        # Convert data.data to JSON-serializable format\n        serializable_data = jsonable_encoder(data.data)\n        # Serialize with orjson, enabling pretty printing with indentation\n        json_bytes = orjson.dumps(serializable_data, option=orjson.OPT_INDENT_2)\n        # Convert bytes to string and wrap in Markdown code blocks\n        return \"```json\\n\" + json_bytes.decode(\"utf-8\") + \"\\n```\"\n\n    def _validate_input(self) -> None:\n        \"\"\"Validate the input data and raise ValueError if invalid.\"\"\"\n        if self.input_value is None:\n            msg = \"Input data cannot be None\"\n            raise ValueError(msg)\n        if isinstance(self.input_value, list) and not all(\n            isinstance(item, Message | Data | DataFrame | str) for item in self.input_value\n        ):\n            invalid_types = [\n                type(item).__name__\n                for item in self.input_value\n                if not isinstance(item, Message | Data | DataFrame | str)\n            ]\n            msg = f\"Expected Data or DataFrame or Message or str, got {invalid_types}\"\n            raise TypeError(msg)\n        if not isinstance(\n            self.input_value,\n            Message | Data | DataFrame | str | list | Generator | type(None),\n        ):\n            type_name = type(self.input_value).__name__\n            msg = f\"Expected Data or DataFrame or Message or str, Generator or None, got {type_name}\"\n            raise TypeError(msg)\n\n    def convert_to_string(self) -> str | Generator[Any, None, None]:\n        \"\"\"Convert input data to string with proper error handling.\"\"\"\n        self._validate_input()\n        clean_data: bool = getattr(self, \"clean_data\", False)\n        if isinstance(self.input_value, list):\n            return \"\\n\".join([safe_convert(item, clean_data=clean_data) for item in self.input_value])\n        if isinstance(self.input_value, Generator):\n            return self.input_value\n        return safe_convert(self.input_value, clean_data=clean_data)\n"
+              },
+              "context_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Context ID",
+                "dynamic": false,
+                "info": "The context ID of the chat. Adds an extra layer to the local memory.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "context_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "data_template": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Data Template",
+                "dynamic": false,
+                "info": "Template to convert Data to Text. If left empty, it will be dynamically set to the Data's text key.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "data_template",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "{text}"
+              },
+              "input_value": {
+                "_input_type": "HandleInput",
+                "advanced": false,
+                "api_editable": false,
+                "display_name": "Inputs",
+                "dynamic": false,
+                "info": "Message to be passed as output.",
+                "input_types": [
+                  "Data",
+                  "JSON",
+                  "DataFrame",
+                  "Table",
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "input_value",
+                "override_skip": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "other",
+                "value": ""
+              },
+              "sender": {
+                "_input_type": "DropdownInput",
+                "advanced": true,
+                "api_editable": false,
+                "combobox": false,
+                "dialog_inputs": {},
+                "display_name": "Sender Type",
+                "dynamic": false,
+                "external_options": {},
+                "info": "Type of sender.",
+                "name": "sender",
+                "options": [
+                  "Machine",
+                  "User"
+                ],
+                "options_metadata": [],
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "toggle": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "str",
+                "value": "Machine"
+              },
+              "sender_name": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Sender Name",
+                "dynamic": false,
+                "info": "Name of the sender.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "sender_name",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "AI"
+              },
+              "session_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Session ID",
+                "dynamic": false,
+                "info": "The session ID of the chat. If empty, the current session ID parameter will be used.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "session_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "should_store_message": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Store Messages",
+                "dynamic": false,
+                "info": "Store the message in the history.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "should_store_message",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      },
+      {
+        "id": "ChatOutput-L4cached",
+        "type": "genericNode",
+        "position": {
+          "x": 2040,
+          "y": -180
+        },
+        "data": {
+          "id": "ChatOutput-L4cached",
+          "type": "ChatOutput",
+          "showNode": true,
+          "node": {
+            "base_classes": [
+              "Message"
+            ],
+            "beta": false,
+            "conditional_paths": [],
+            "custom_fields": {},
+            "description": "Display a chat message in the Playground.",
+            "display_name": "Chat Output",
+            "documentation": "https://docs.langflow.org/chat-input-and-output",
+            "edited": false,
+            "field_order": [
+              "input_value",
+              "should_store_message",
+              "sender",
+              "sender_name",
+              "session_id",
+              "context_id",
+              "data_template",
+              "clean_data"
+            ],
+            "frozen": false,
+            "icon": "MessagesSquare",
+            "legacy": false,
+            "metadata": {
+              "code_hash": "0aab1c78e1dc",
+              "component_class_name": "ChatOutput",
+              "dependencies": {
+                "dependencies": [
+                  {
+                    "name": "orjson",
+                    "version": "3.11.9"
+                  },
+                  {
+                    "name": "fastapi",
+                    "version": "0.139.2"
+                  },
+                  {
+                    "name": "lfx",
+                    "version": null
+                  }
+                ],
+                "total_dependencies": 3
+              },
+              "module": "lfx.components.input_output.chat_output.ChatOutput"
+            },
+            "minimized": true,
+            "output_types": [],
+            "outputs": [
+              {
+                "allows_loop": false,
+                "cache": true,
+                "display_name": "Output Message",
+                "group_outputs": false,
+                "method": "message_response",
+                "name": "message",
+                "selected": "Message",
+                "tool_mode": true,
+                "types": [
+                  "Message"
+                ],
+                "value": "__UNDEFINED__"
+              }
+            ],
+            "pinned": false,
+            "template": {
+              "_type": "Component",
+              "clean_data": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Basic Clean Data",
+                "dynamic": false,
+                "info": "Whether to clean data before converting to string.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "clean_data",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              },
+              "code": {
+                "advanced": true,
+                "api_editable": false,
+                "dynamic": true,
+                "fileTypes": [],
+                "file_path": "",
+                "info": "",
+                "list": false,
+                "load_from_db": false,
+                "multiline": true,
+                "name": "code",
+                "password": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "type": "code",
+                "value": "from collections.abc import Generator\nfrom typing import Any\n\nimport orjson\nfrom fastapi.encoders import jsonable_encoder\n\nfrom lfx.base.io.chat import ChatComponent\nfrom lfx.helpers.data import safe_convert\nfrom lfx.inputs.inputs import BoolInput, DropdownInput, HandleInput, MessageTextInput\nfrom lfx.schema.data import Data\nfrom lfx.schema.dataframe import DataFrame\nfrom lfx.schema.message import Message\nfrom lfx.schema.properties import Source\nfrom lfx.template.field.base import Output\nfrom lfx.utils.constants import (\n    MESSAGE_SENDER_AI,\n    MESSAGE_SENDER_NAME_AI,\n    MESSAGE_SENDER_USER,\n)\n\n\nclass ChatOutput(ChatComponent):\n    display_name = \"Chat Output\"\n    description = \"Display a chat message in the Playground.\"\n    documentation: str = \"https://docs.langflow.org/chat-input-and-output\"\n    icon = \"MessagesSquare\"\n    name = \"ChatOutput\"\n    minimized = True\n\n    inputs = [\n        HandleInput(\n            name=\"input_value\",\n            display_name=\"Inputs\",\n            info=\"Message to be passed as output.\",\n            input_types=[\"Data\", \"JSON\", \"DataFrame\", \"Table\", \"Message\"],\n            required=True,\n        ),\n        BoolInput(\n            name=\"should_store_message\",\n            display_name=\"Store Messages\",\n            info=\"Store the message in the history.\",\n            value=True,\n            advanced=True,\n        ),\n        DropdownInput(\n            name=\"sender\",\n            display_name=\"Sender Type\",\n            options=[MESSAGE_SENDER_AI, MESSAGE_SENDER_USER],\n            value=MESSAGE_SENDER_AI,\n            advanced=True,\n            info=\"Type of sender.\",\n        ),\n        MessageTextInput(\n            name=\"sender_name\",\n            display_name=\"Sender Name\",\n            info=\"Name of the sender.\",\n            value=MESSAGE_SENDER_NAME_AI,\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"session_id\",\n            display_name=\"Session ID\",\n            info=\"The session ID of the chat. If empty, the current session ID parameter will be used.\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"context_id\",\n            display_name=\"Context ID\",\n            info=\"The context ID of the chat. Adds an extra layer to the local memory.\",\n            value=\"\",\n            advanced=True,\n        ),\n        MessageTextInput(\n            name=\"data_template\",\n            display_name=\"Data Template\",\n            value=\"{text}\",\n            advanced=True,\n            info=\"Template to convert Data to Text. If left empty, it will be dynamically set to the Data's text key.\",\n        ),\n        BoolInput(\n            name=\"clean_data\",\n            display_name=\"Basic Clean Data\",\n            value=True,\n            advanced=True,\n            info=\"Whether to clean data before converting to string.\",\n        ),\n    ]\n    outputs = [\n        Output(\n            display_name=\"Output Message\",\n            name=\"message\",\n            method=\"message_response\",\n        ),\n    ]\n\n    def _build_source(self, id_: str | None, display_name: str | None, source: str | None) -> Source:\n        source_dict = {}\n        if id_:\n            source_dict[\"id\"] = id_\n        if display_name:\n            source_dict[\"display_name\"] = display_name\n        if source:\n            # Handle case where source is a ChatOpenAI object\n            if hasattr(source, \"model_name\"):\n                source_dict[\"source\"] = source.model_name\n            elif hasattr(source, \"model\"):\n                source_dict[\"source\"] = str(source.model)\n            else:\n                source_dict[\"source\"] = str(source)\n        return Source(**source_dict)\n\n    async def message_response(self) -> Message:\n        # First convert the input to string if needed\n        text = self.convert_to_string()\n\n        # Get source properties\n        source, _, display_name, source_id = self.get_properties_from_source_component()\n\n        # Create or use existing Message object\n        if isinstance(self.input_value, Message) and not self.is_connected_to_chat_input():\n            message = self.input_value\n            # Update message properties\n            message.text = text\n            # Preserve existing session_id from the incoming message if it exists\n            existing_session_id = message.session_id\n        else:\n            message = Message(text=text)\n            existing_session_id = None\n\n        # Set message properties\n        message.sender = self.sender\n        message.sender_name = self.sender_name\n        # Preserve session_id from incoming message, or use component/graph session_id\n        message.session_id = (\n            self.session_id or existing_session_id or (self.graph.session_id if hasattr(self, \"graph\") else None) or \"\"\n        )\n        message.context_id = self.context_id\n        message.flow_id = self.graph.flow_id if hasattr(self, \"graph\") else None\n        message.properties.source = self._build_source(source_id, display_name, source)\n\n        # Store message if needed\n        if message.session_id and self.should_store_message:\n            stored_message = await self.send_message(message)\n            self.message.value = stored_message\n            message = stored_message\n\n        # Set accumulated token usage from all upstream LLM vertices.\n        # This must happen AFTER send_message() because streaming captures\n        # usage from chunks and would overwrite accumulated totals.\n        if hasattr(self, \"_vertex\") and self._vertex is not None:\n            accumulated_usage = self._vertex._accumulate_upstream_token_usage()  # noqa: SLF001\n            if accumulated_usage:\n                message.properties.usage = accumulated_usage\n                if self.should_store_message and message.get_id():\n                    message = await self._update_stored_message(message)\n                    await self._send_message_event(message, id_=message.get_id())\n\n        self.status = message\n        return message\n\n    def _serialize_data(self, data: Data) -> str:\n        \"\"\"Serialize Data object to JSON string.\"\"\"\n        # Convert data.data to JSON-serializable format\n        serializable_data = jsonable_encoder(data.data)\n        # Serialize with orjson, enabling pretty printing with indentation\n        json_bytes = orjson.dumps(serializable_data, option=orjson.OPT_INDENT_2)\n        # Convert bytes to string and wrap in Markdown code blocks\n        return \"```json\\n\" + json_bytes.decode(\"utf-8\") + \"\\n```\"\n\n    def _validate_input(self) -> None:\n        \"\"\"Validate the input data and raise ValueError if invalid.\"\"\"\n        if self.input_value is None:\n            msg = \"Input data cannot be None\"\n            raise ValueError(msg)\n        if isinstance(self.input_value, list) and not all(\n            isinstance(item, Message | Data | DataFrame | str) for item in self.input_value\n        ):\n            invalid_types = [\n                type(item).__name__\n                for item in self.input_value\n                if not isinstance(item, Message | Data | DataFrame | str)\n            ]\n            msg = f\"Expected Data or DataFrame or Message or str, got {invalid_types}\"\n            raise TypeError(msg)\n        if not isinstance(\n            self.input_value,\n            Message | Data | DataFrame | str | list | Generator | type(None),\n        ):\n            type_name = type(self.input_value).__name__\n            msg = f\"Expected Data or DataFrame or Message or str, Generator or None, got {type_name}\"\n            raise TypeError(msg)\n\n    def convert_to_string(self) -> str | Generator[Any, None, None]:\n        \"\"\"Convert input data to string with proper error handling.\"\"\"\n        self._validate_input()\n        clean_data: bool = getattr(self, \"clean_data\", False)\n        if isinstance(self.input_value, list):\n            return \"\\n\".join([safe_convert(item, clean_data=clean_data) for item in self.input_value])\n        if isinstance(self.input_value, Generator):\n            return self.input_value\n        return safe_convert(self.input_value, clean_data=clean_data)\n"
+              },
+              "context_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Context ID",
+                "dynamic": false,
+                "info": "The context ID of the chat. Adds an extra layer to the local memory.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "context_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "data_template": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Data Template",
+                "dynamic": false,
+                "info": "Template to convert Data to Text. If left empty, it will be dynamically set to the Data's text key.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "data_template",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "{text}"
+              },
+              "input_value": {
+                "_input_type": "HandleInput",
+                "advanced": false,
+                "api_editable": false,
+                "display_name": "Inputs",
+                "dynamic": false,
+                "info": "Message to be passed as output.",
+                "input_types": [
+                  "Data",
+                  "JSON",
+                  "DataFrame",
+                  "Table",
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "input_value",
+                "override_skip": false,
+                "placeholder": "",
+                "required": true,
+                "show": true,
+                "title_case": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "other",
+                "value": ""
+              },
+              "sender": {
+                "_input_type": "DropdownInput",
+                "advanced": true,
+                "api_editable": false,
+                "combobox": false,
+                "dialog_inputs": {},
+                "display_name": "Sender Type",
+                "dynamic": false,
+                "external_options": {},
+                "info": "Type of sender.",
+                "name": "sender",
+                "options": [
+                  "Machine",
+                  "User"
+                ],
+                "options_metadata": [],
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "toggle": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "str",
+                "value": "Machine"
+              },
+              "sender_name": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Sender Name",
+                "dynamic": false,
+                "info": "Name of the sender.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "sender_name",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": "AI"
+              },
+              "session_id": {
+                "_input_type": "MessageTextInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Session ID",
+                "dynamic": false,
+                "info": "The session ID of the chat. If empty, the current session ID parameter will be used.",
+                "input_types": [
+                  "Message"
+                ],
+                "list": false,
+                "list_add_label": "Add More",
+                "load_from_db": false,
+                "name": "session_id",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_input": true,
+                "trace_as_metadata": true,
+                "track_in_telemetry": false,
+                "type": "str",
+                "value": ""
+              },
+              "should_store_message": {
+                "_input_type": "BoolInput",
+                "advanced": true,
+                "api_editable": false,
+                "display_name": "Store Messages",
+                "dynamic": false,
+                "info": "Store the message in the history.",
+                "list": false,
+                "list_add_label": "Add More",
+                "name": "should_store_message",
+                "override_skip": false,
+                "placeholder": "",
+                "required": false,
+                "show": true,
+                "title_case": false,
+                "tool_mode": false,
+                "trace_as_metadata": true,
+                "track_in_telemetry": true,
+                "type": "bool",
+                "value": true
+              }
+            },
+            "tool_mode": false
+          }
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "xy-edge__ChatInput-L4in{œdataTypeœ:œChatInputœ,œidœ:œChatInput-L4inœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-CreateTable-L4a{œfieldNameœ:œinput_valueœ,œidœ:œCreateTable-L4aœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "ChatInput-L4in",
+        "target": "CreateTable-L4a",
+        "sourceHandle": "{œdataTypeœ:œChatInputœ,œidœ:œChatInput-L4inœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œCreateTable-L4aœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "ChatInput",
+            "id": "ChatInput-L4in",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "CreateTable-L4a",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__CreateTable-L4a{œdataTypeœ:œCreateTableœ,œidœ:œCreateTable-L4aœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-SelectCard-L4b{œfieldNameœ:œinput_valueœ,œidœ:œSelectCard-L4bœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "CreateTable-L4a",
+        "target": "SelectCard-L4b",
+        "sourceHandle": "{œdataTypeœ:œCreateTableœ,œidœ:œCreateTable-L4aœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œSelectCard-L4bœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "CreateTable",
+            "id": "CreateTable-L4a",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "SelectCard-L4b",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__SelectCard-L4b{œdataTypeœ:œSelectCardœ,œidœ:œSelectCard-L4bœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-LookupArticle-L4c{œfieldNameœ:œinput_valueœ,œidœ:œLookupArticle-L4cœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "SelectCard-L4b",
+        "target": "LookupArticle-L4c",
+        "sourceHandle": "{œdataTypeœ:œSelectCardœ,œidœ:œSelectCard-L4bœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œLookupArticle-L4cœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "SelectCard",
+            "id": "SelectCard-L4b",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "LookupArticle-L4c",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__LookupArticle-L4c{œdataTypeœ:œLookupArticleœ,œidœ:œLookupArticle-L4cœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-RowExists-L4d{œfieldNameœ:œinput_valueœ,œidœ:œRowExists-L4dœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "LookupArticle-L4c",
+        "target": "RowExists-L4d",
+        "sourceHandle": "{œdataTypeœ:œLookupArticleœ,œidœ:œLookupArticle-L4cœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œRowExists-L4dœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "LookupArticle",
+            "id": "LookupArticle-L4c",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "RowExists-L4d",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__RowExists-L4d{œdataTypeœ:œRowExistsœ,œidœ:œRowExists-L4dœ,œnameœ:œcachedœ,œoutput_typesœ:[œMessageœ]}-SetCached-L4e{œfieldNameœ:œinput_valueœ,œidœ:œSetCached-L4eœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "RowExists-L4d",
+        "target": "SetCached-L4e",
+        "sourceHandle": "{œdataTypeœ:œRowExistsœ,œidœ:œRowExists-L4dœ,œnameœ:œcachedœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œSetCached-L4eœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "RowExists",
+            "id": "RowExists-L4d",
+            "name": "cached",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "SetCached-L4e",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__SetCached-L4e{œdataTypeœ:œSetCachedœ,œidœ:œSetCached-L4eœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-ChatOutput-L4cached{œfieldNameœ:œinput_valueœ,œidœ:œChatOutput-L4cachedœ,œinputTypesœ:[œDataœ,œJSONœ,œDataFrameœ,œTableœ,œMessageœ],œtypeœ:œotherœ}",
+        "source": "SetCached-L4e",
+        "target": "ChatOutput-L4cached",
+        "sourceHandle": "{œdataTypeœ:œSetCachedœ,œidœ:œSetCached-L4eœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œChatOutput-L4cachedœ,œinputTypesœ:[œDataœ,œJSONœ,œDataFrameœ,œTableœ,œMessageœ],œtypeœ:œotherœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "SetCached",
+            "id": "SetCached-L4e",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "ChatOutput-L4cached",
+            "inputTypes": [
+              "Data",
+              "JSON",
+              "DataFrame",
+              "Table",
+              "Message"
+            ],
+            "type": "other"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__RowExists-L4d{œdataTypeœ:œRowExistsœ,œidœ:œRowExists-L4dœ,œnameœ:œmissingœ,œoutput_typesœ:[œMessageœ]}-FetchArticle-L4f{œfieldNameœ:œinput_valueœ,œidœ:œFetchArticle-L4fœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "RowExists-L4d",
+        "target": "FetchArticle-L4f",
+        "sourceHandle": "{œdataTypeœ:œRowExistsœ,œidœ:œRowExists-L4dœ,œnameœ:œmissingœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œFetchArticle-L4fœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "RowExists",
+            "id": "RowExists-L4d",
+            "name": "missing",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "FetchArticle-L4f",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__FetchArticle-L4f{œdataTypeœ:œFetchArticleœ,œidœ:œFetchArticle-L4fœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-BuildPrompt-L4g{œfieldNameœ:œinput_valueœ,œidœ:œBuildPrompt-L4gœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "FetchArticle-L4f",
+        "target": "BuildPrompt-L4g",
+        "sourceHandle": "{œdataTypeœ:œFetchArticleœ,œidœ:œFetchArticle-L4fœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œBuildPrompt-L4gœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "FetchArticle",
+            "id": "FetchArticle-L4f",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "BuildPrompt-L4g",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__BuildPrompt-L4g{œdataTypeœ:œBuildPromptœ,œidœ:œBuildPrompt-L4gœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-ConvertToLLM-L4h{œfieldNameœ:œinput_valueœ,œidœ:œConvertToLLM-L4hœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "BuildPrompt-L4g",
+        "target": "ConvertToLLM-L4h",
+        "sourceHandle": "{œdataTypeœ:œBuildPromptœ,œidœ:œBuildPrompt-L4gœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œConvertToLLM-L4hœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "BuildPrompt",
+            "id": "BuildPrompt-L4g",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "ConvertToLLM-L4h",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__ConvertToLLM-L4h{œdataTypeœ:œConvertToLLMœ,œidœ:œConvertToLLM-L4hœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-InsertArticle-L4i{œfieldNameœ:œinput_valueœ,œidœ:œInsertArticle-L4iœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "ConvertToLLM-L4h",
+        "target": "InsertArticle-L4i",
+        "sourceHandle": "{œdataTypeœ:œConvertToLLMœ,œidœ:œConvertToLLM-L4hœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œInsertArticle-L4iœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "ConvertToLLM",
+            "id": "ConvertToLLM-L4h",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "InsertArticle-L4i",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__InsertArticle-L4i{œdataTypeœ:œInsertArticleœ,œidœ:œInsertArticle-L4iœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-SetFields-L4j{œfieldNameœ:œinput_valueœ,œidœ:œSetFields-L4jœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "source": "InsertArticle-L4i",
+        "target": "SetFields-L4j",
+        "sourceHandle": "{œdataTypeœ:œInsertArticleœ,œidœ:œInsertArticle-L4iœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œSetFields-L4jœ,œinputTypesœ:[œMessageœ],œtypeœ:œstrœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "InsertArticle",
+            "id": "InsertArticle-L4i",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "SetFields-L4j",
+            "inputTypes": [
+              "Message"
+            ],
+            "type": "str"
+          }
+        },
+        "animated": false,
+        "selected": false
+      },
+      {
+        "id": "xy-edge__SetFields-L4j{œdataTypeœ:œSetFieldsœ,œidœ:œSetFields-L4jœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}-ChatOutput-L4out{œfieldNameœ:œinput_valueœ,œidœ:œChatOutput-L4outœ,œinputTypesœ:[œDataœ,œJSONœ,œDataFrameœ,œTableœ,œMessageœ],œtypeœ:œotherœ}",
+        "source": "SetFields-L4j",
+        "target": "ChatOutput-L4out",
+        "sourceHandle": "{œdataTypeœ:œSetFieldsœ,œidœ:œSetFields-L4jœ,œnameœ:œmessageœ,œoutput_typesœ:[œMessageœ]}",
+        "targetHandle": "{œfieldNameœ:œinput_valueœ,œidœ:œChatOutput-L4outœ,œinputTypesœ:[œDataœ,œJSONœ,œDataFrameœ,œTableœ,œMessageœ],œtypeœ:œotherœ}",
+        "data": {
+          "sourceHandle": {
+            "dataType": "SetFields",
+            "id": "SetFields-L4j",
+            "name": "message",
+            "output_types": [
+              "Message"
+            ]
+          },
+          "targetHandle": {
+            "fieldName": "input_value",
+            "id": "ChatOutput-L4out",
+            "inputTypes": [
+              "Data",
+              "JSON",
+              "DataFrame",
+              "Table",
+              "Message"
+            ],
+            "type": "other"
+          }
+        },
+        "animated": false,
+        "selected": false
+      }
+    ],
+    "viewport": {
+      "x": 0,
+      "y": 80,
+      "zoom": 0.55
+    }
+  },
+  "description": "Chat input in. Stored tldr on the second run. The first run scrapes, summarizes, and inserts.",
+  "endpoint_name": "level-4-database",
+  "is_component": false,
+  "last_tested_version": "1.13.5",
+  "name": "level_4_database",
+  "tags": []
+}
