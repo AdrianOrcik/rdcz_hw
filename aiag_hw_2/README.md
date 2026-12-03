@@ -4,7 +4,7 @@ An agent in n8n and in LangFlow. It scrapes a public page through a local HTTP A
 
 n8n runs from [n8n/](n8n) at `http://localhost:5678`. LangFlow runs from [langflow/](langflow) at `http://localhost:7860`. Scraping is the Python service in [scraper/](scraper). Both platforms call it at `http://host.docker.internal:8000`. Scrapling is not installed in either image. Postgres for level 4 runs from [db/](db) and publishes `5433`.
 
-This checkout is the n8n half of levels 1–4, plus the n8n, LangFlow, and Postgres compose files. LangFlow has no flow JSON yet. Level 5 is not started. The level READMEs state the check. This file does not record a verified run.
+This checkout is the n8n half of levels 1–5, plus the n8n, LangFlow, and Postgres compose files. LangFlow has no flow JSON yet. The level READMEs state the check. This file does not record a verified run.
 
 ## Scraper
 
@@ -52,7 +52,14 @@ n8n: [n8n/level_4/workflow.json](n8n/level_4/workflow.json). `Create table` make
 
 LangFlow: no flow JSON yet. It still has to store the page and return the stored TLDR on the second run.
 
+## Level 5 — Agent
+
+Builds on level 4. The level 4 nodes stay and are the `scrape_now` tool. A chat agent answers from a stored TLDR.
+
+n8n: [n8n/level_5/workflow.json](n8n/level_5/workflow.json). The input is a chat question. The tools are `search_articles`, `get_article`, and `scrape_now`. `scrape_now` runs this same workflow and scrapes only when that URL is not in `articles`. How to run it: [n8n/level_5/README.md](n8n/level_5/README.md).
+
+LangFlow: no flow JSON yet. It still has to answer a chat question from the stored TLDR and call scrape only when the page is missing.
+
 ## Still to do
 
-- LangFlow JSON for levels 1–4. Export each flow into [langflow/](langflow): `hello from langflow`, then the same scrape, then the same TLDR, then the same database check.
-- Level 5 — agent. This is the course submission. The input is a chat question. Three tools: `search_articles`, `get_article`, and `scrape_now`. The model answers from a stored TLDR. It calls `scrape_now` only when that page is not in the table. Done when the log shows a tool call and the answer uses the stored content. Both platforms.
+- LangFlow JSON for levels 1–5. Export each flow into [langflow/](langflow): `hello from langflow`, then the same scrape, then the same TLDR, then the same database check, then the same agent.

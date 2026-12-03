@@ -1,0 +1,665 @@
+{
+  "name": "level_5_agent",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.2,
+      "position": [-960, 0],
+      "id": "15a10001-6b31-4f80-9c52-1d7e8f90a001",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE TABLE IF NOT EXISTS articles (\n    url        TEXT PRIMARY KEY,\n    title      TEXT NOT NULL,\n    text       TEXT NOT NULL,\n    tldr       TEXT NOT NULL,\n    scraped_at TIMESTAMP NOT NULL DEFAULT now()\n);",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [-720, 0],
+      "id": "15b20002-7c42-4a91-8d63-2e8f9010b002",
+      "name": "Create table",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/scrape",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "https://openai.com/research/index/"
+            },
+            {
+              "name": "index",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [-480, 0],
+      "id": "15c30003-8d53-4b02-9e74-3f901121c003",
+      "name": "SelectCard"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT url, title, text, tldr, scraped_at\nFROM articles\nWHERE url = $1;",
+        "options": {
+          "queryReplacement": "={{ [$('SelectCard').item.json.article_url] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [-240, 0],
+      "id": "15d40004-9e64-4c13-af85-40112232d004",
+      "name": "LookupArticle",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "15e50005-af75-4d24-b096-51223343e005",
+              "leftValue": "={{ $json.tldr }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [0, 0],
+      "id": "15f60006-b086-4e35-c1a7-62334454f006",
+      "name": "Row exists"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "15a70007-c197-4f46-d2b8-734455650007",
+              "name": "index",
+              "value": "={{ $('SelectCard').item.json.index }}",
+              "type": "number"
+            },
+            {
+              "id": "15b80008-d2a8-4057-e3c9-845566761008",
+              "name": "category",
+              "value": "={{ $('SelectCard').item.json.category }}",
+              "type": "string"
+            },
+            {
+              "id": "15c90009-e3b9-4168-f4da-956677872009",
+              "name": "date",
+              "value": "={{ $('SelectCard').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "15da000a-f4ca-4279-a5eb-a67788983010",
+              "name": "header",
+              "value": "={{ $('SelectCard').item.json.header }}",
+              "type": "string"
+            },
+            {
+              "id": "15eb000b-a5db-438a-b6fc-b78899a94111",
+              "name": "subheader",
+              "value": "={{ $('SelectCard').item.json.subheader }}",
+              "type": "string"
+            },
+            {
+              "id": "15fc000c-b6ec-449b-c70d-c899aaba5212",
+              "name": "tldr",
+              "value": "={{ $json.tldr }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [240, -160],
+      "id": "150d000d-c7fd-45ac-d81e-d9aabbcc6313",
+      "name": "Set cached"
+    },
+    {
+      "parameters": {
+        "url": "http://host.docker.internal:8000/article",
+        "sendQuery": true,
+        "specifyQuery": "keypair",
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "url",
+              "value": "={{ $('SelectCard').item.json.article_url }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [240, 160],
+      "id": "151e000e-d80e-46bd-e92f-eabbccdd7414",
+      "name": "FetchArticle"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "152f000f-e91f-47ce-fa30-fbbcddee8515",
+              "name": "prompt",
+              "value": "={{ 'Write a TLDR of this article in a few sentences. Do not repeat the full text.\\n\\nTitle: ' + $('SelectCard').item.json.header + '\\nSummary line: ' + $('SelectCard').item.json.subheader + '\\n\\n' + $json.text }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [480, 160],
+      "id": "15300010-fa20-48df-ab41-0ccdeeff9616",
+      "name": "BuildPrompt"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://host.docker.internal:4000/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.LITELLM_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ ({ model: $env.LITELLM_MODEL, messages: [{ role: 'user', content: $json.prompt }], max_tokens: 200 }) }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [720, 160],
+      "id": "15410011-ab31-49e0-bc52-1ddef100a717",
+      "name": "ConvertToLLM"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "15520012-bc42-4af1-cd63-2eeff211b818",
+              "name": "index",
+              "value": "={{ $('SelectCard').item.json.index }}",
+              "type": "number"
+            },
+            {
+              "id": "15630013-cd53-4b02-de74-3ff00322c919",
+              "name": "category",
+              "value": "={{ $('SelectCard').item.json.category }}",
+              "type": "string"
+            },
+            {
+              "id": "15740014-de64-4c13-ef85-40011433da20",
+              "name": "date",
+              "value": "={{ $('SelectCard').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "15850015-ef75-4d24-f096-51122544eb21",
+              "name": "header",
+              "value": "={{ $('SelectCard').item.json.header }}",
+              "type": "string"
+            },
+            {
+              "id": "15960016-f086-4e35-a1a7-62233655fc22",
+              "name": "subheader",
+              "value": "={{ $('SelectCard').item.json.subheader }}",
+              "type": "string"
+            },
+            {
+              "id": "15a70017-a197-4f46-b2b8-733447660023",
+              "name": "tldr",
+              "value": "={{ $json.choices[0].message.content }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [960, 160],
+      "id": "15b80018-b2a8-4057-c3c9-844558771124",
+      "name": "Set fields"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO articles (url, title, text, tldr)\nVALUES ($1, $2, $3, $4);",
+        "options": {
+          "queryReplacement": "={{ [$('SelectCard').item.json.article_url, $json.header, $('FetchArticle').item.json.text, $json.tldr] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [1200, 160],
+      "id": "15c90019-c3b9-4168-d4da-955669882225",
+      "name": "InsertArticle",
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "15da001a-1111-4af1-cd63-2eeff211b818",
+              "name": "index",
+              "value": "={{ $('Set fields').item.json.index }}",
+              "type": "number"
+            },
+            {
+              "id": "15eb001b-2222-4b02-de74-3ff00322c919",
+              "name": "category",
+              "value": "={{ $('Set fields').item.json.category }}",
+              "type": "string"
+            },
+            {
+              "id": "15fc001c-3333-4c13-ef85-40011433da20",
+              "name": "date",
+              "value": "={{ $('Set fields').item.json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "150d001d-4444-4d24-f096-51122544eb21",
+              "name": "header",
+              "value": "={{ $('Set fields').item.json.header }}",
+              "type": "string"
+            },
+            {
+              "id": "151e001e-5555-4e35-a1a7-62233655fc22",
+              "name": "subheader",
+              "value": "={{ $('Set fields').item.json.subheader }}",
+              "type": "string"
+            },
+            {
+              "id": "152f001f-6666-4f46-b2b8-733447660023",
+              "name": "tldr",
+              "value": "={{ $('Set fields').item.json.tldr }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1440, 160],
+      "id": "15300020-d4ca-4279-a5eb-a67788983020",
+      "name": "Return tldr"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.4,
+      "position": [-200, -480],
+      "id": "15410021-04e7-428b-b461-18cbd5b9ac21",
+      "name": "When chat message received",
+      "webhookId": "15ab0022-fcbc-4f78-a76c-ab005318d122"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "15c10028-aaaa-4f46-b2b8-733447660028",
+              "name": "allowModelKnowledge",
+              "value": false,
+              "type": "boolean"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [-40, -480],
+      "id": "15d20029-bbbb-4057-c3c9-844558771029",
+      "name": "Model knowledge"
+    },
+    {
+      "parameters": {
+        "options": {
+          "systemMessage": "={{ 'You answer questions about stored OpenAI research pages.\\n\\nRules:\\n- Call search_articles first. Pass a few words from the question.\\n- If a row matches, call get_article with its url. Answer using only that tldr.\\n- Call scrape_now only when search_articles and get_article return no row.\\n- scrape_now stores the latest research card and returns its tldr. Answer from that tldr.\\n' + ($json.allowModelKnowledge ? '- If the tldr still does not answer the question, you may add what you know. Say that this part is not from the database.' : '- If the tldr does not answer the question, say that you do not know. Do not use your own knowledge.') }}"
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [200, -480],
+      "id": "15520023-24ce-44d9-bbdd-a9fe31cc4423",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "={{ $env.LITELLM_MODEL }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [-40, -260],
+      "id": "15630024-f1ba-4b4e-9cbb-b48164a78424",
+      "name": "LiteLLM",
+      "credentials": {
+        "openAiApi": {
+          "name": "LiteLLM account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Search stored articles by words in the title or the tldr. Returns url, title, tldr, and scraped_at. Does not return the article text.",
+        "operation": "executeQuery",
+        "query": "SELECT url, title, tldr, scraped_at\nFROM articles\nWHERE title ILIKE '%' || $1 || '%'\n   OR tldr ILIKE '%' || $1 || '%'\nORDER BY scraped_at DESC\nLIMIT 10;",
+        "options": {
+          "queryReplacement": "={{ [$fromAI('query', 'Words from the user question to match against the title or the tldr', 'string')] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.8,
+      "position": [220, -260],
+      "id": "15740025-27fa-4600-b2ac-468703148025",
+      "name": "search_articles",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Read one stored article by its exact url. Returns url, title, tldr, and scraped_at. Does not return the article text.",
+        "operation": "executeQuery",
+        "query": "SELECT url, title, tldr, scraped_at\nFROM articles\nWHERE url = $1;",
+        "options": {
+          "queryReplacement": "={{ [$fromAI('url', 'Article URL returned by search_articles', 'string')] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.8,
+      "position": [440, -260],
+      "id": "15850026-317c-46ca-9b22-fbc7794bc026",
+      "name": "get_article",
+      "alwaysOutputData": true,
+      "credentials": {
+        "postgres": {
+          "name": "Postgres account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "description": "Scrape the latest OpenAI research card, summarize it, store it, and return the tldr. Call this only when search_articles and get_article found no row.",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "level_5_agent"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.2,
+      "position": [660, -260],
+      "id": "15960027-d3ff-455c-adec-43e558699027",
+      "name": "scrape_now"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Create table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create table": {
+      "main": [
+        [
+          {
+            "node": "SelectCard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SelectCard": {
+      "main": [
+        [
+          {
+            "node": "LookupArticle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LookupArticle": {
+      "main": [
+        [
+          {
+            "node": "Row exists",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Row exists": {
+      "main": [
+        [
+          {
+            "node": "Set cached",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "FetchArticle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FetchArticle": {
+      "main": [
+        [
+          {
+            "node": "BuildPrompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BuildPrompt": {
+      "main": [
+        [
+          {
+            "node": "ConvertToLLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ConvertToLLM": {
+      "main": [
+        [
+          {
+            "node": "Set fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set fields": {
+      "main": [
+        [
+          {
+            "node": "InsertArticle",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "InsertArticle": {
+      "main": [
+        [
+          {
+            "node": "Return tldr",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When chat message received": {
+      "main": [
+        [
+          {
+            "node": "Model knowledge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Model knowledge": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LiteLLM": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "search_articles": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "get_article": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "scrape_now": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": []
+}
